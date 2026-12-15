@@ -1,0 +1,216 @@
+---
+// Panel izquierdo: Marcadores de escena e inspector rápido de propiedades
+---
+
+<section
+  id="panel-markers"
+  class="flex-1 min-h-0 flex flex-col overflow-hidden"
+>
+  <div class="px-3.5 py-2.5 border-b border-white/10 flex items-center justify-between gap-2 bg-studio-bar">
+    <div class="text-xs text-slate-400 tabular-nums">
+      <span class="font-semibold text-slate-200">Scene Markers</span>
+      <span aria-hidden="true" class="mx-1.5 text-slate-600">
+        ·
+      </span>
+      <span id="marker-count-label">4 scenes</span>
+    </div>
+    <div class="flex items-center gap-1.5">
+      <button
+        id="btn-add-marker"
+        type="button"
+        class="px-2.5 py-1 text-xs font-medium bg-studio-elevated hover:bg-studio-hover text-slate-100 border border-white/10 rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+      >
+        + Add Marker
+      </button>
+      <button
+        id="btn-open-json-inline"
+        type="button"
+        class="px-2.5 py-1 text-xs font-medium bg-studio-surface hover:bg-studio-elevated text-slate-300 border border-white/10 rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+      >
+        JSON
+      </button>
+    </div>
+  </div>
+
+  <!-- Marker List -->
+  <div
+    id="marker-list"
+    class="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5"
+  ></div>
+
+  <!-- Selected Marker Quick Inspector -->
+  <div
+    id="marker-editor-panel"
+    class="border-t border-white/10 bg-studio-dock p-3 max-h-inspector overflow-y-auto shrink-0"
+  >
+    <div class="flex items-center justify-between mb-2.5">
+      <h2 class="text-xs font-semibold text-slate-200">
+        Selected Scene Properties
+      </h2>
+      <button
+        id="btn-delete-marker"
+        type="button"
+        class="text-xs text-rose-400 hover:text-rose-300 font-medium whitespace-nowrap shrink-0 cursor-pointer"
+      >
+        Delete Scene
+      </button>
+    </div>
+    <div class="grid grid-cols-2 gap-2.5 text-xs">
+      <label class="flex flex-col gap-1 col-span-2">
+        <span class="text-slate-400">Label</span>
+        <input
+          id="edit-label"
+          type="text"
+          class="bg-studio-surface border border-white/10 rounded px-2.5 py-1.5 text-slate-100 focus:outline-none focus:border-studio-accent"
+        />
+      </label>
+      <label class="flex flex-col gap-1">
+        <span class="text-slate-400">Start Time (s)</span>
+        <input
+          id="edit-start"
+          type="number"
+          step="0.05"
+          min="0"
+          class="bg-studio-surface border border-white/10 rounded px-2.5 py-1.5 font-mono tabular-nums text-slate-100 focus:outline-none focus:border-studio-accent"
+        />
+      </label>
+      <label class="flex flex-col gap-1">
+        <span class="text-slate-400">Duration (s)</span>
+        <input
+          id="edit-duration"
+          type="number"
+          step="0.1"
+          min="0.4"
+          class="bg-studio-surface border border-white/10 rounded px-2.5 py-1.5 font-mono tabular-nums text-slate-100 focus:outline-none focus:border-studio-accent"
+        />
+      </label>
+      <label class="flex flex-col gap-1">
+        <span class="text-slate-400">Scene Type</span>
+        <select
+          id="edit-type"
+          class="bg-studio-surface border border-white/10 rounded px-2 py-1.5 text-slate-100 focus:outline-none focus:border-studio-accent"
+        >
+          <option value="kinetic-hook">Kinetic Typography</option>
+          <option value="product-showcase">Product / Media 2.5D</option>
+          <option value="portal-climax">Portal Grid Climax</option>
+          <option value="cta-closer">Dynamic CTA Closer</option>
+        </select>
+      </label>
+      <label class="flex flex-col gap-1">
+        <span class="text-slate-400">Transition</span>
+        <select
+          id="edit-transition"
+          class="bg-studio-surface border border-white/10 rounded px-2 py-1.5 text-slate-100 focus:outline-none focus:border-studio-accent"
+        >
+          <option value="slam-cut">Slam Cut</option>
+          <option value="impact-zoom">Impact Zoom</option>
+          <option value="portal-x1000">Portal Zoom x1000</option>
+          <option value="whip-slide">Whip Slide</option>
+        </select>
+      </label>
+      <label class="flex flex-col gap-1">
+        <span class="text-slate-400">Camera Rig</span>
+        <select
+          id="edit-camera"
+          class="bg-studio-surface border border-white/10 rounded px-2 py-1.5 text-slate-100 focus:outline-none focus:border-studio-accent"
+        >
+          <option value="shake-impact">Impact Shake</option>
+          <option value="float-orbit">2.5D Float Orbit</option>
+          <option value="rush-zoom">Forward Rush Zoom</option>
+          <option value="punch-hold">Punch &amp; Hold</option>
+        </select>
+      </label>
+      <label class="flex flex-col gap-1">
+        <span class="text-slate-400">Text Split</span>
+        <select
+          id="edit-split"
+          class="bg-studio-surface border border-white/10 rounded px-2 py-1.5 text-slate-100 focus:outline-none focus:border-studio-accent"
+        >
+          <option value="words">By Words</option>
+          <option value="chars">By Characters</option>
+        </select>
+      </label>
+      <label class="flex flex-col gap-1 col-span-2">
+        <span class="text-slate-400">Headline (use | for line breaks)</span>
+        <input
+          id="edit-headline"
+          type="text"
+          class="bg-studio-surface border border-white/10 rounded px-2.5 py-1.5 text-slate-100 focus:outline-none focus:border-studio-accent"
+        />
+      </label>
+      <label class="flex flex-col gap-1 col-span-2">
+        <span class="text-slate-400">
+          Subheadline / Benefit Callouts (comma-separated)
+        </span>
+        <input
+          id="edit-subline"
+          type="text"
+          class="bg-studio-surface border border-white/10 rounded px-2.5 py-1.5 text-slate-100 focus:outline-none focus:border-studio-accent"
+        />
+      </label>
+      <label class="flex flex-col gap-1">
+        <span class="text-slate-400">Background World</span>
+        <select
+          id="edit-bg-world"
+          class="bg-studio-surface border border-white/10 rounded px-2 py-1.5 text-slate-100 focus:outline-none focus:border-studio-accent"
+        >
+          <option value="sonic-shockwave">Sonic Shockwave</option>
+          <option value="acoustic-chamber">Acoustic Chamber</option>
+          <option value="hyper-tunnel">Hyper-Tunnel 3D</option>
+          <option value="aurora-stage">Aurora Stage</option>
+          <option value="liquid-prism">Liquid Prism</option>
+        </select>
+      </label>
+      <label class="flex flex-col gap-1">
+        <span class="text-slate-400">Audio Reactivity</span>
+        <select
+          id="edit-audio-reactivity"
+          class="bg-studio-surface border border-white/10 rounded px-2 py-1.5 text-slate-100 focus:outline-none focus:border-studio-accent"
+        >
+          <option value="0">0% Off</option>
+          <option value="0.55">55% Subtle</option>
+          <option value="1">100% Dynamic</option>
+          <option value="1.5">150% Intense</option>
+        </select>
+      </label>
+      <label class="flex flex-col gap-1 col-span-2">
+        <span class="text-slate-400">Visual Media Asset</span>
+        <select
+          id="edit-media-id"
+          class="bg-studio-surface border border-white/10 rounded px-2 py-1.5 text-slate-100 focus:outline-none focus:border-studio-accent"
+        >
+          <option value="">None / Procedural Graphic</option>
+          <option value="procedural-core">
+            Procedural: AERO-X1 Hardware Core
+          </option>
+        </select>
+      </label>
+      <div class="col-span-2 grid grid-cols-3 gap-2">
+        <label class="flex flex-col gap-1">
+          <span class="text-slate-400">Base Bg</span>
+          <input
+            id="edit-bg-color"
+            type="color"
+            class="h-8 w-full bg-studio-surface border border-white/10 rounded p-0.5 cursor-pointer"
+          />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-slate-400">Accent</span>
+          <input
+            id="edit-accent-color"
+            type="color"
+            class="h-8 w-full bg-studio-surface border border-white/10 rounded p-0.5 cursor-pointer"
+          />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-slate-400">Glow / Sec</span>
+          <input
+            id="edit-secondary-color"
+            type="color"
+            class="h-8 w-full bg-studio-surface border border-white/10 rounded p-0.5 cursor-pointer"
+          />
+        </label>
+      </div>
+    </div>
+  </div>
+</section>

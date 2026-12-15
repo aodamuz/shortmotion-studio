@@ -1,0 +1,103 @@
+---
+// Visor central 9:16 (1080x1920) para PixiJS y controles de transporte
+---
+
+<section class="flex-1 min-w-0 min-h-0 bg-studio-stage flex flex-col items-center justify-between p-3 relative">
+  <div class="w-full flex items-center justify-between px-2 pb-2 text-xs text-slate-400 shrink-0">
+    <div class="flex items-center gap-2 min-w-0">
+      <span
+        class="font-medium text-slate-200 truncate"
+        id="active-scene-indicator"
+      >
+        01. Kinetic Hook
+      </span>
+      <span aria-hidden="true" class="text-slate-600">
+        ·
+      </span>
+      <span class="font-mono text-slate-400 whitespace-nowrap">
+        1080 × 1920 (9:16)
+      </span>
+    </div>
+    <div
+      class="text-xs text-slate-400 whitespace-nowrap tabular-nums"
+      id="project-duration-badge"
+    >
+      12.00s Master
+    </div>
+  </div>
+
+  <!-- Aspect-constrained 9:16 wrapper that never clips -->
+  <div class="flex-1 min-h-0 w-full flex items-center justify-center overflow-hidden">
+    <div
+      id="stage-viewport"
+      data-testid="pixi-stage-viewport"
+      class="relative h-full max-w-full aspect-[9/16] flex items-center justify-center"
+    >
+      <!-- PixiJS canvas mounts here -->
+    </div>
+  </div>
+
+  <!-- Transport Controls -->
+  <div class="mt-3 px-4 py-2 rounded-lg bg-studio-panel border border-white/10 flex items-center gap-4 shrink-0">
+    <button
+      id="btn-jump-start"
+      type="button"
+      aria-label="Jump to start"
+      title="Jump to start"
+      class="p-1.5 rounded hover:bg-white/10 text-slate-300 hover:text-white transition-colors cursor-pointer"
+    >
+      <svg
+        width="16"
+        height="16"
+        viewBox="0 0 24 24"
+        fill="currentColor"
+        aria-hidden="true"
+      >
+        <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" />
+      </svg>
+    </button>
+    <button
+      id="btn-play-pause"
+      type="button"
+      aria-label="Play preview"
+      class="px-4 py-1.5 rounded-md bg-studio-elevated hover:bg-studio-hover text-white text-xs font-semibold flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+    >
+      <svg
+        id="icon-play"
+        width="14"
+        height="14"
+        viewBox="0 0 24 24"
+        fill="currentColor"
+        aria-hidden="true"
+      >
+        <path d="M8 5v14l11-7z" />
+      </svg>
+      <svg
+        id="icon-pause"
+        width="14"
+        height="14"
+        viewBox="0 0 24 24"
+        fill="currentColor"
+        aria-hidden="true"
+        class="hidden"
+      >
+        <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />
+      </svg>
+      <span id="play-pause-label">Play</span>
+    </button>
+    <div
+      id="timecode-display"
+      class="font-mono text-xs sm:text-sm text-slate-100 tabular-nums tracking-tight whitespace-nowrap"
+    >
+      00:00.000 / 00:12.000
+    </div>
+    <button
+      id="btn-toggle-loop"
+      type="button"
+      aria-pressed="true"
+      class="px-2.5 py-1 rounded text-xs font-medium bg-studio-elevated text-studio-accent border border-studio-accent/30 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+    >
+      Loop On
+    </button>
+  </div>
+</section>
