@@ -225,13 +225,12 @@ export function createBackgroundShaderEngine(
 
   const texture = PIXI.Texture.from(canvas);
   texture.source.scaleMode = "linear";
+  gl.viewport(0, 0, width, height);
 
   return {
     canvas,
     texture,
     render(params: ShaderRenderParams) {
-      gl.viewport(0, 0, width, height);
-      gl.useProgram(program);
       gl.uniform2f(locs.res, width, height);
       gl.uniform1f(locs.time, params.time);
       gl.uniform1f(locs.world, params.worldIndex);

@@ -63,22 +63,28 @@ class ShortMotionStudio {
     this.updateExportModeBadge();
     this.wireUIEvents();
     this.initTimelineScrubbing();
-    this.refreshMediaLibraryUI();
-    this.renderMarkerInspectorList();
-    this.syncInspectorInputs();
-    this.renderTimelineTracks();
+    this.syncWorkspace(false);
 
     await this.stageEngine.init(this.dom.stageViewport);
 
     await Promise.all([
       this.mediaManager.preloadApparelAssets(),
-      this.loadBundledPromoAudio(),
+      this.loadBundledPromoAudio(true),
     ]);
 
     this.refreshMediaLibraryUI();
+    this.currentTime = 0.45;
     this.rebuildEngine();
-    this.renderAtTime(0.45);
     document.body.setAttribute("data-studio-ready", "true");
+  }
+
+  private syncWorkspace(rebuild = true): void {
+    this.renderMarkerInspectorList();
+    this.syncInspectorInputs();
+    this.renderTimelineTracks();
+    if (rebuild) {
+      this.rebuildEngine();
+    }
   }
 
   private updateExportModeBadge(): void {
@@ -147,7 +153,7 @@ class ShortMotionStudio {
     }
     if (!this.dom.markerList) return;
 
-    this.dom.markerList.innerHTML = "";
+    const fragment = document.createDocumentFragment();
     this.script.markers.forEach((m, idx) => {
       const isSelected = m.id === this.selectedMarkerId;
       const btn = document.createElement("button");
@@ -189,16 +195,15 @@ class ShortMotionStudio {
 
       btn.addEventListener("click", () => {
         this.selectedMarkerId = m.id;
-        this.renderMarkerInspectorList();
-        this.syncInspectorInputs();
-        this.renderTimelineTracks();
+        this.syncWorkspace(false);
         if (!this.isPlaying) {
           this.renderAtTime(m.startTime + Math.min(0.65, m.duration * 0.3));
         }
       });
 
-      this.dom.markerList!.appendChild(btn);
+      fragment.appendChild(btn);
     });
+    this.dom.markerList.replaceChildren(fragment);
   }
 
   private syncInspectorInputs(): void {
@@ -321,7 +326,7 @@ class ShortMotionStudio {
     const total = Math.max(1, this.script.duration);
 
     if (this.dom.timelineRuler) {
-      this.dom.timelineRuler.innerHTML = "";
+      const rulerFrag = document.createDocumentFragment();
       const step = computeRulerStep(total);
       for (let sec = 0; sec <= total; sec += step) {
         const tick = document.createElement("div");
@@ -329,13 +334,14 @@ class ShortMotionStudio {
           "absolute top-0 bottom-0 border-l border-white/15 pl-1 text-2xs font-mono tabular-nums text-slate-400 flex items-center pointer-events-none";
         tick.style.left = `${(sec / total) * 100}%`;
         tick.textContent = `${sec}s`;
-        this.dom.timelineRuler.appendChild(tick);
+        rulerFrag.appendChild(tick);
       }
+      this.dom.timelineRuler.replaceChildren(rulerFrag);
     }
 
     if (!this.dom.timelineMarkersTrack) return;
     const track = this.dom.timelineMarkersTrack;
-    track.innerHTML = "";
+    const trackFrag = document.createDocumentFragment();
 
     this.script.markers.forEach((m, idx) => {
       const leftPct = (m.startTime / total) * 100;
@@ -403,18 +409,16 @@ class ShortMotionStudio {
           window.removeEventListener("mousemove", onMove);
           window.removeEventListener("mouseup", onUp);
           this.script = validateAndNormalizeProjectScript(this.script);
-          this.renderMarkerInspectorList();
-          this.syncInspectorInputs();
-          this.renderTimelineTracks();
-          this.rebuildEngine();
+          this.syncWorkspace();
         };
 
         window.addEventListener("mousemove", onMove);
         window.addEventListener("mouseup", onUp);
       });
 
-      track.appendChild(chip);
+      trackFrag.appendChild(chip);
     });
+    track.replaceChildren(trackFrag);
   }
 
   private initTimelineScrubbing(): void {
@@ -452,14 +456,18 @@ class ShortMotionStudio {
     });
   }
 
-  private updateAudioUI(statusText: string, hasAudio: boolean): void {
+  private updateAudioUI(
+    statusText: string,
+    hasAudio: boolean,
+    skipRender = false
+  ): void {
     if (this.dom.audioStatusText) {
       this.dom.audioStatusText.textContent = statusText;
     }
     this.dom.btnClearAudio?.classList.toggle("hidden", !hasAudio);
     this.dom.waveformEmptyLabel?.classList.toggle("hidden", hasAudio);
     this.audioManager.drawWaveform(this.dom.waveformCanvas);
-    if (this.stageEngine.app) {
+    if (!skipRender && this.stageEngine.app) {
       this.renderAtTime(this.currentTime);
     }
   }
@@ -473,7 +481,7 @@ class ShortMotionStudio {
     );
   }
 
-  private async loadBundledPromoAudio(): Promise<void> {
+  private async loadBundledPromoAudio(skipRender = false): Promise<void> {
     if (this.dom.audioStatusText) {
       this.dom.audioStatusText.textContent = "Analyzing promo_107bb0ea.wav...";
     }
@@ -481,12 +489,14 @@ class ShortMotionStudio {
       this.script.duration
     );
     const state = this.audioManager.state;
-    const dur = state.buffer?.duration ?? state.bank?.duration ?? this.script.duration;
+    const dur =
+      state.buffer?.duration ?? state.bank?.duration ?? this.script.duration;
     this.updateAudioUI(
       loaded
         ? `Loaded: ${state.fileName} (${dur.toFixed(1)}s)`
         : `Active: ${state.fileName} (${dur.toFixed(1)}s)`,
-      true
+      true,
+      skipRender
     );
   }
 
@@ -512,10 +522,13 @@ class ShortMotionStudio {
     if (!this.dom.mediaLibraryList || !this.dom.editMediaId) return;
 
     const prevSelectVal = this.dom.editMediaId.value;
-    this.dom.mediaLibraryList.innerHTML = "";
-    this.dom.editMediaId.innerHTML =
-      '<option value="">None / Procedural Graphic</option>';
+    const optionsFrag = document.createDocumentFragment();
+    const defaultOpt = document.createElement("option");
+    defaultOpt.value = "";
+    defaultOpt.textContent = "None / Procedural Graphic";
+    optionsFrag.appendChild(defaultOpt);
 
+    const listFrag = document.createDocumentFragment();
     const assets = this.mediaManager.values();
     if (this.dom.mediaCountLabel) {
       this.dom.mediaCountLabel.textContent = `${assets.length} ${assets.length === 1 ? "asset" : "assets"}`;
@@ -525,7 +538,7 @@ class ShortMotionStudio {
       const opt = document.createElement("option");
       opt.value = asset.id;
       opt.textContent = `${asset.kind.toUpperCase()}: ${asset.name}`;
-      this.dom.editMediaId.appendChild(opt);
+      optionsFrag.appendChild(opt);
 
       const card = document.createElement("div");
       card.className =
@@ -555,9 +568,11 @@ class ShortMotionStudio {
       });
       card.appendChild(applyBtn);
 
-      this.dom.mediaLibraryList.appendChild(card);
+      listFrag.appendChild(card);
     }
 
+    this.dom.editMediaId.replaceChildren(optionsFrag);
+    this.dom.mediaLibraryList.replaceChildren(listFrag);
     this.dom.editMediaId.value = prevSelectVal;
     this.syncInspectorInputs();
   }
@@ -757,9 +772,7 @@ class ShortMotionStudio {
         this.script.markers[0];
       if (!portalScene) return;
       this.selectedMarkerId = portalScene.id;
-      this.renderMarkerInspectorList();
-      this.syncInspectorInputs();
-      this.renderTimelineTracks();
+      this.syncWorkspace(false);
       this.renderAtTime(Math.max(0, portalScene.startTime - 0.12));
     });
 
@@ -771,12 +784,9 @@ class ShortMotionStudio {
         createApparelPromoProjectScript()
       );
       this.selectedMarkerId = this.script.markers[0].id;
-      this.renderMarkerInspectorList();
-      this.syncInspectorInputs();
-      this.renderTimelineTracks();
-      this.rebuildEngine();
+      this.currentTime = 0;
+      this.syncWorkspace();
       void this.loadBundledPromoAudio();
-      this.renderAtTime(0);
     });
 
     this.dom.btnResetDemo?.addEventListener("click", () => {
@@ -787,12 +797,9 @@ class ShortMotionStudio {
         createDefaultProjectScript()
       );
       this.selectedMarkerId = this.script.markers[0].id;
-      this.renderMarkerInspectorList();
-      this.syncInspectorInputs();
-      this.renderTimelineTracks();
-      this.rebuildEngine();
+      this.currentTime = 0;
+      this.syncWorkspace();
       this.loadDemoBeatAudio();
-      this.renderAtTime(0);
     });
     this.updatePresetNavStyles();
 
@@ -851,11 +858,8 @@ class ShortMotionStudio {
       this.script.duration = Math.max(this.script.duration, newStart + 2.5);
       this.script = validateAndNormalizeProjectScript(this.script);
       this.selectedMarkerId = newId;
-      this.renderMarkerInspectorList();
-      this.syncInspectorInputs();
-      this.renderTimelineTracks();
-      this.rebuildEngine();
-      this.renderAtTime(newStart + 0.1);
+      this.currentTime = newStart + 0.1;
+      this.syncWorkspace();
     });
 
     this.dom.btnDeleteMarker?.addEventListener("click", () => {
@@ -865,10 +869,7 @@ class ShortMotionStudio {
       );
       this.script = validateAndNormalizeProjectScript(this.script);
       this.selectedMarkerId = this.script.markers[0].id;
-      this.renderMarkerInspectorList();
-      this.syncInspectorInputs();
-      this.renderTimelineTracks();
-      this.rebuildEngine();
+      this.syncWorkspace();
     });
 
     this.dom.btnOpenScriptModal?.addEventListener("click", () =>
@@ -903,10 +904,7 @@ class ShortMotionStudio {
         const parsed = JSON.parse(this.dom.jsonEditorTextarea?.value || "");
         this.script = validateAndNormalizeProjectScript(parsed);
         this.selectedMarkerId = this.script.markers[0].id;
-        this.renderMarkerInspectorList();
-        this.syncInspectorInputs();
-        this.renderTimelineTracks();
-        this.rebuildEngine();
+        this.syncWorkspace();
         this.closeJsonModal();
       } catch (err) {
         if (this.dom.jsonErrorMessage) {

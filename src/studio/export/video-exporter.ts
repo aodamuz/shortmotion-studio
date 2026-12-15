@@ -127,15 +127,7 @@ export class VideoExporter {
         const dt = Math.max(0, t - rec.marker.startTime);
         const localT = dt % Math.max(0.1, asset.duration || 5);
         await seekVideoDeterministically(asset.element, localT);
-        asset.ctx.clearRect(0, 0, asset.canvas.width, asset.canvas.height);
-        asset.ctx.drawImage(
-          asset.element,
-          0,
-          0,
-          asset.canvas.width,
-          asset.canvas.height
-        );
-        asset.texture.source.update();
+        this.mediaManager.drawVideoFrame(asset);
       }
     }
   }

@@ -89,40 +89,54 @@ export class AudioManager {
     return this.state;
   }
 
-  public async loadFromFile(file: File): Promise<GuideAudioState> {
-    this.disposeCurrent();
-    const url = URL.createObjectURL(file);
-    const arrayBuf = await file.arrayBuffer();
+  private async decodeAndBuildState(
+    arrayBuf: ArrayBuffer,
+    url: string,
+    fileName: string
+  ): Promise<GuideAudioState> {
     const AudioCtx =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext: typeof AudioContext })
         .webkitAudioContext;
     const audioCtx = new AudioCtx();
-    const decoded = await audioCtx.decodeAudioData(arrayBuf);
-    const chan = decoded.getChannelData(0);
-    const bank = analyzePCMToEnvelopeBank(
-      chan,
-      decoded.sampleRate,
-      decoded.duration
-    );
-    await audioCtx.close();
+    try {
+      const decoded = await audioCtx.decodeAudioData(arrayBuf);
+      const bank = analyzePCMToEnvelopeBank(
+        decoded.getChannelData(0),
+        decoded.sampleRate,
+        decoded.duration
+      );
+      this.disposeCurrent();
+      const audioEl = new Audio(url);
+      audioEl.preload = "auto";
+      audioEl.muted = this.state.muted;
 
-    const audioEl = new Audio(url);
-    audioEl.preload = "auto";
-    audioEl.muted = this.state.muted;
+      this.state = {
+        fileName,
+        url,
+        buffer: decoded,
+        element: audioEl,
+        peaks: bank.peaks,
+        bassPeaks: bank.bassPeaks,
+        bank,
+        muted: this.state.muted,
+        isDemo: false,
+      };
+      return this.state;
+    } finally {
+      await audioCtx.close();
+    }
+  }
 
-    this.state = {
-      fileName: file.name,
-      url,
-      buffer: decoded,
-      element: audioEl,
-      peaks: bank.peaks,
-      bassPeaks: bank.bassPeaks,
-      bank,
-      muted: this.state.muted,
-      isDemo: false,
-    };
-    return this.state;
+  public async loadFromFile(file: File): Promise<GuideAudioState> {
+    const url = URL.createObjectURL(file);
+    try {
+      const arrayBuf = await file.arrayBuffer();
+      return await this.decodeAndBuildState(arrayBuf, url, file.name);
+    } catch (err) {
+      URL.revokeObjectURL(url);
+      throw err;
+    }
   }
 
   public loadBundledPromoAudio(fallbackDuration: number): Promise<boolean> {
@@ -138,48 +152,20 @@ export class AudioManager {
             xhr.response &&
             (xhr.response as ArrayBuffer).byteLength > 44
           ) {
+            const arrayBuf = xhr.response as ArrayBuffer;
+            const objUrl = URL.createObjectURL(
+              new Blob([arrayBuf], { type: "audio/wav" })
+            );
             try {
-              const arrayBuf = xhr.response as ArrayBuffer;
-              const objUrl = URL.createObjectURL(
-                new Blob([arrayBuf], { type: "audio/wav" })
+              await this.decodeAndBuildState(
+                arrayBuf.slice(0),
+                objUrl,
+                "promo_107bb0ea.wav"
               );
-              const AudioCtx =
-                window.AudioContext ||
-                (
-                  window as unknown as {
-                    webkitAudioContext: typeof AudioContext;
-                  }
-                ).webkitAudioContext;
-              const audioCtx = new AudioCtx();
-              const decoded = await audioCtx.decodeAudioData(arrayBuf.slice(0));
-              const chan = decoded.getChannelData(0);
-              const bank = analyzePCMToEnvelopeBank(
-                chan,
-                decoded.sampleRate,
-                decoded.duration
-              );
-              await audioCtx.close();
-
-              this.disposeCurrent();
-              const audioEl = new Audio(objUrl);
-              audioEl.preload = "auto";
-              audioEl.muted = this.state.muted;
-
-              this.state = {
-                fileName: "promo_107bb0ea.wav",
-                url: objUrl,
-                buffer: decoded,
-                element: audioEl,
-                peaks: bank.peaks,
-                bassPeaks: bank.bassPeaks,
-                bank,
-                muted: this.state.muted,
-                isDemo: false,
-              };
               resolve(true);
               return;
             } catch {
-              // Fallback to synthesized demo beat below
+              URL.revokeObjectURL(objUrl);
             }
           }
           this.loadDemoBeat(fallbackDuration);

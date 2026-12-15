@@ -236,15 +236,6 @@ export interface CameraState {
   flashAlpha: number;
 }
 
-export interface BgState {
-  bgColor: number;
-  accentColor: number;
-  secondaryColor: number;
-  bgWorld: BackgroundWorld;
-  gridMode: string;
-  pulse: number;
-}
-
 export interface KineticUnit {
   node: PIXI.Container;
   isHighlighted: boolean;

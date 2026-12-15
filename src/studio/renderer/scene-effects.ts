@@ -4,22 +4,34 @@ import { evaluateParticlesAtTime } from "../core/particles";
 import type {
   ActiveSceneState,
   EffectiveAudioSample,
+  ParticleFrame,
   ParticleSeedBank,
   SceneMarker,
 } from "../types";
+
+const SCRATCH_PTS: number[] = [];
+const SCRATCH_PARTICLES: ParticleFrame = { ambient: [], bursts: [] };
+
+export interface MarkerThemeColors {
+  accentCol: number;
+  secCol: number;
+  isLight: boolean;
+}
 
 export function renderVectorBackground(
   g: PIXI.Graphics,
   ga: PIXI.Graphics,
   t: number,
   marker: SceneMarker,
-  audio: EffectiveAudioSample
+  audio: EffectiveAudioSample,
+  theme?: MarkerThemeColors
 ): void {
-  const accentCol = hexToInt(marker.content.accentColor || "#FF4D2E");
-  const secCol = hexToInt(marker.content.secondaryColor || "#38BDF8");
+  const accentCol = theme?.accentCol ?? hexToInt(marker.content.accentColor || "#FF4D2E");
+  const secCol = theme?.secCol ?? hexToInt(marker.content.secondaryColor || "#38BDF8");
   const world = marker.content.bgWorld || "sonic-shockwave";
   const isLight =
-    marker.type === "portal-climax" && isColorBright(marker.content.bgColor);
+    theme?.isLight ??
+    (marker.type === "portal-climax" && isColorBright(marker.content.bgColor));
 
   ga.blendMode = isLight ? "normal" : "add";
   g.clear();
@@ -177,12 +189,15 @@ export function renderVectorBackground(
     for (let oct = 0; oct < 4; oct++) {
       const oFrac = (t * 1.15 + oct * 0.25) % 1;
       const oRad = 70 + oFrac ** 1.9 * 1100;
-      const pts: number[] = [];
+      SCRATCH_PTS.length = 0;
       for (let v = 0; v < 8; v++) {
         const va = (v / 8) * Math.PI * 2 + Math.PI / 8 + t * 0.22;
-        pts.push(540 + Math.cos(va) * oRad, 960 + Math.sin(va) * oRad * 1.35);
+        SCRATCH_PTS.push(
+          540 + Math.cos(va) * oRad,
+          960 + Math.sin(va) * oRad * 1.35
+        );
       }
-      g.poly(pts)
+      g.poly(SCRATCH_PTS)
         .closePath()
         .stroke({
           color: oct % 2 === 0 ? lineCol : secLineCol,
@@ -247,12 +262,12 @@ export function renderVectorBackground(
   for (let pg = 0; pg < 5; pg++) {
     const pRad = 220 + pg * 145 + audio.bass * 36;
     const sides = pg % 2 === 0 ? 6 : 4;
-    const pPts: number[] = [];
+    SCRATCH_PTS.length = 0;
     for (let pv = 0; pv < sides; pv++) {
       const pa = (pv / sides) * Math.PI * 2 + t * (pg % 2 === 0 ? 0.24 : -0.32);
-      pPts.push(540 + Math.cos(pa) * pRad, 960 + Math.sin(pa) * pRad);
+      SCRATCH_PTS.push(540 + Math.cos(pa) * pRad, 960 + Math.sin(pa) * pRad);
     }
-    ga.poly(pPts)
+    ga.poly(SCRATCH_PTS)
       .closePath()
       .stroke({
         color: pg % 2 === 0 ? accentCol : secCol,
@@ -268,19 +283,23 @@ export function renderDeterministicParticles(
   t: number,
   activeState: ActiveSceneState | null,
   fallbackMarker: SceneMarker,
-  audio: EffectiveAudioSample
+  audio: EffectiveAudioSample,
+  theme?: MarkerThemeColors
 ): void {
   pg.clear();
 
   const marker = activeState ? activeState.marker : fallbackMarker;
-  const accentInt = hexToInt(marker.content.accentColor || "#FF4D2E");
-  const secInt = hexToInt(marker.content.secondaryColor || "#38BDF8");
+  const accentInt =
+    theme?.accentCol ?? hexToInt(marker.content.accentColor || "#FF4D2E");
+  const secInt =
+    theme?.secCol ?? hexToInt(marker.content.secondaryColor || "#38BDF8");
   const isLight =
-    marker.type === "portal-climax" && isColorBright(marker.content.bgColor);
+    theme?.isLight ??
+    (marker.type === "portal-climax" && isColorBright(marker.content.bgColor));
   const baseDustInt = isLight ? 0x1e293b : 0xffffff;
   pg.blendMode = isLight ? "normal" : "add";
 
-  const evalOut = evaluateParticlesAtTime(particleBank, t);
+  const evalOut = evaluateParticlesAtTime(particleBank, t, SCRATCH_PARTICLES);
   const highBoost = 1 + audio.high * 0.65;
   const bassExpand = 1 + audio.bass * 0.28;
 

@@ -7,7 +7,35 @@ import type {
 import { clamp, lerp, mulberry32 } from "./math";
 
 const NUM_SPECTRUM_BINS = 24;
+const FFT_SIZE = 256;
 const EMPTY_BINS: number[] = new Array<number>(NUM_SPECTRUM_BINS).fill(0);
+const SCRATCH_BINS: number[] = new Array<number>(NUM_SPECTRUM_BINS).fill(0);
+
+// Precomputed Hann window and scratch buffers for FFT analysis
+const HANN_WINDOW = new Float64Array(FFT_SIZE);
+for (let i = 0; i < FFT_SIZE; i++) {
+  HANN_WINDOW[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (FFT_SIZE - 1)));
+}
+const SCRATCH_REAL = new Float64Array(FFT_SIZE);
+const SCRATCH_IMAG = new Float64Array(FFT_SIZE);
+const SCRATCH_MAGS = new Float64Array(FFT_SIZE >> 1);
+
+function computeLogBinRanges(
+  sampleRate: number,
+  fftSize: number
+): Array<[number, number]> {
+  const half = fftSize >> 1;
+  const binHz = sampleRate / fftSize;
+  const ranges: Array<[number, number]> = new Array(NUM_SPECTRUM_BINS);
+  for (let sb = 0; sb < NUM_SPECTRUM_BINS; sb++) {
+    const fLow = 45 * (10000 / 45) ** (sb / NUM_SPECTRUM_BINS);
+    const fHigh = 45 * (10000 / 45) ** ((sb + 1) / NUM_SPECTRUM_BINS);
+    const idx0 = Math.max(1, Math.floor(fLow / binHz));
+    const idx1 = Math.min(half - 1, Math.max(idx0, Math.ceil(fHigh / binHz)));
+    ranges[sb] = [idx0, idx1];
+  }
+  return ranges;
+}
 
 export function radix2FFT(real: Float64Array, imag: Float64Array): void {
   const n = real.length;
@@ -56,17 +84,22 @@ export function radix2FFT(real: Float64Array, imag: Float64Array): void {
 
 export function computeBandEnergiesFromSamples(
   frameSamples: Float32Array,
-  sampleRate: number
+  sampleRate: number,
+  precomputedRanges?: Array<[number, number]>
 ): BandEnergies {
   const n = frameSamples.length;
-  const real = new Float64Array(n);
-  const imag = new Float64Array(n);
-  let rmsSq = 0;
+  const useScratch = n === FFT_SIZE;
+  const real = useScratch ? SCRATCH_REAL : new Float64Array(n);
+  const imag = useScratch ? SCRATCH_IMAG : new Float64Array(n);
+  if (useScratch) imag.fill(0);
 
+  let rmsSq = 0;
   for (let i = 0; i < n; i++) {
     const s = frameSamples[i];
     rmsSq += s * s;
-    const hann = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (n - 1)));
+    const hann = useScratch
+      ? HANN_WINDOW[i]
+      : 0.5 * (1 - Math.cos((2 * Math.PI * i) / (n - 1)));
     real[i] = s * hann;
   }
   const rms = Math.sqrt(rmsSq / n);
@@ -74,6 +107,7 @@ export function computeBandEnergiesFromSamples(
 
   const half = n >> 1;
   const binHz = sampleRate / n;
+  const invScale = 1 / (n * 0.25);
   let bassSum = 0;
   let bassCnt = 0;
   let midSum = 0;
@@ -81,9 +115,9 @@ export function computeBandEnergiesFromSamples(
   let highSum = 0;
   let highCnt = 0;
 
-  const mags = new Float64Array(half);
+  const mags = useScratch ? SCRATCH_MAGS : new Float64Array(half);
   for (let b = 1; b < half; b++) {
-    const mag = Math.sqrt(real[b] * real[b] + imag[b] * imag[b]) / (n * 0.25);
+    const mag = Math.hypot(real[b], imag[b]) * invScale;
     mags[b] = mag;
     const freq = b * binHz;
     if (freq <= 190) {
@@ -98,12 +132,10 @@ export function computeBandEnergiesFromSamples(
     }
   }
 
+  const ranges = precomputedRanges ?? computeLogBinRanges(sampleRate, n);
   const bins = new Array<number>(NUM_SPECTRUM_BINS);
   for (let sb = 0; sb < NUM_SPECTRUM_BINS; sb++) {
-    const fLow = 45 * (10000 / 45) ** (sb / NUM_SPECTRUM_BINS);
-    const fHigh = 45 * (10000 / 45) ** ((sb + 1) / NUM_SPECTRUM_BINS);
-    const idx0 = Math.max(1, Math.floor(fLow / binHz));
-    const idx1 = Math.min(half - 1, Math.max(idx0, Math.ceil(fHigh / binHz)));
+    const [idx0, idx1] = ranges[sb];
     let maxM = 0;
     for (let mIdx = idx0; mIdx <= idx1; mIdx++) {
       if (mags[mIdx] > maxM) maxM = mags[mIdx];
@@ -129,8 +161,8 @@ export function analyzePCMToEnvelopeBank(
   const dur = Math.max(0.2, Number(totalDuration) || channelData.length / sr);
   const analysisFps = 60;
   const totalFrames = Math.max(2, Math.ceil(dur * analysisFps) + 1);
-  const fftSize = 256;
-  const winBuf = new Float32Array(fftSize);
+  const winBuf = new Float32Array(FFT_SIZE);
+  const binRanges = computeLogBinRanges(sr, FFT_SIZE);
 
   const rawBass = new Float32Array(totalFrames);
   const rawMid = new Float32Array(totalFrames);
@@ -146,12 +178,12 @@ export function analyzePCMToEnvelopeBank(
 
   for (let f = 0; f < totalFrames; f++) {
     const centerSample = Math.floor((f / analysisFps) * sr);
-    const startSample = centerSample - (fftSize >> 1);
-    for (let s = 0; s < fftSize; s++) {
+    const startSample = centerSample - (FFT_SIZE >> 1);
+    for (let s = 0; s < FFT_SIZE; s++) {
       const idx = startSample + s;
       winBuf[s] = idx >= 0 && idx < channelData.length ? channelData[idx] : 0;
     }
-    const bands = computeBandEnergiesFromSamples(winBuf, sr);
+    const bands = computeBandEnergiesFromSamples(winBuf, sr, binRanges);
     rawBass[f] = bands.bass;
     rawMid[f] = bands.mid;
     rawHigh[f] = bands.high;
@@ -272,11 +304,10 @@ export function evaluateAudioAtTime(
   const f1 = Math.min(audioBank.totalFrames - 1, f0 + 1);
   const frac = exactFrame - f0;
 
-  const bins = new Array<number>(NUM_SPECTRUM_BINS);
   const s0 = audioBank.spectrum[f0];
   const s1 = audioBank.spectrum[f1];
   for (let i = 0; i < NUM_SPECTRUM_BINS; i++) {
-    bins[i] = lerp(s0[i], s1[i], frac);
+    SCRATCH_BINS[i] = lerp(s0[i], s1[i], frac);
   }
 
   return {
@@ -286,7 +317,7 @@ export function evaluateAudioAtTime(
     high: lerp(audioBank.high[f0], audioBank.high[f1], frac),
     rms: lerp(audioBank.rms[f0], audioBank.rms[f1], frac),
     transient: lerp(audioBank.transient[f0], audioBank.transient[f1], frac),
-    bins,
+    bins: SCRATCH_BINS,
   };
 }
 

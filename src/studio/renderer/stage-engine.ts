@@ -17,7 +17,6 @@ import type { MediaManager } from "../media/media-manager";
 import type {
   ActiveSceneState,
   BackgroundShaderEngine,
-  BgState,
   CameraState,
   CardSpec,
   EffectiveAudioSample,
@@ -26,6 +25,7 @@ import type {
   SceneRenderInstance,
 } from "../types";
 import {
+  type MarkerThemeColors,
   renderDeterministicParticles,
   renderVectorBackground,
 } from "./scene-effects";
@@ -68,15 +68,6 @@ export class StageEngine {
     shakeAmp: 0,
     portalBlur: 0,
     flashAlpha: 0,
-  };
-
-  private readonly bgState: BgState = {
-    bgColor: 0x09060e,
-    accentColor: 0xff4d2e,
-    secondaryColor: 0xf59e0b,
-    bgWorld: "sonic-shockwave",
-    gridMode: "beams",
-    pulse: 0,
   };
 
   constructor(private readonly mediaManager: MediaManager) {
@@ -391,21 +382,6 @@ export class StageEngine {
         );
         tl.set(sceneContainer.scale, { x: 1, y: 1 }, 0);
       }
-
-      tl.to(
-        this.bgState,
-        {
-          bgColor: hexToInt(marker.content.bgColor || "#070910"),
-          accentColor: hexToInt(marker.content.accentColor || "#FF4D2E"),
-          duration: 0.35,
-          ease: "power2.out",
-          immediateRender: false,
-          onStart: () => {
-            this.bgState.gridMode = marker.content.gridMode || "beams";
-          },
-        },
-        st
-      );
 
       if (idx > 0) {
         const trans = marker.transition;
@@ -780,15 +756,17 @@ export class StageEngine {
     const activeState = computeActiveSceneState(script.markers, t);
     const marker = activeState ? activeState.marker : script.markers[0];
 
+    const accentCol = hexToInt(marker.content.accentColor || "#FF4D2E");
+    const secCol = hexToInt(marker.content.secondaryColor || "#38BDF8");
+    const isLight =
+      marker.type === "portal-climax" && isColorBright(marker.content.bgColor);
+    const theme: MarkerThemeColors = { accentCol, secCol, isLight };
+
     if (this.bgShaderEngine) {
       const bgCol = hexToInt(marker.content.bgColor || "#09060E");
-      const accentCol = hexToInt(marker.content.accentColor || "#FF4D2E");
-      const secCol = hexToInt(marker.content.secondaryColor || "#38BDF8");
       const worldIndex =
         WORLD_TO_INDEX[marker.content.bgWorld] ??
         WORLD_TO_INDEX["sonic-shockwave"];
-      const isLight =
-        marker.type === "portal-climax" && isColorBright(marker.content.bgColor);
 
       this.bgShaderEngine.render({
         time: t,
@@ -813,11 +791,12 @@ export class StageEngine {
         this.bgAdditiveGraphics,
         t,
         marker,
-        audio
+        audio,
+        theme
       );
     }
 
-    this.syncMediaAnd25DAtTime(t, audio);
+    this.syncMediaAnd25DAtTime(t, audio, isExporting);
 
     if (this.particleGraphics) {
       renderDeterministicParticles(
@@ -826,7 +805,8 @@ export class StageEngine {
         t,
         activeState,
         script.markers[0],
-        audio
+        audio,
+        theme
       );
     }
 
@@ -839,7 +819,11 @@ export class StageEngine {
     return activeState;
   }
 
-  public syncMediaAnd25DAtTime(t: number, audio: EffectiveAudioSample): void {
+  public syncMediaAnd25DAtTime(
+    t: number,
+    audio: EffectiveAudioSample,
+    isExporting = false
+  ): void {
     for (const rec of this.sceneInstances) {
       if (!rec.container.visible) continue;
 
@@ -918,37 +902,23 @@ export class StageEngine {
         rec.mediaHalo.scale.set(1 + 0.04 * Math.sin(t * 3.1) + audio.bass * 0.11);
       }
 
-      const activeAsset = this.mediaManager.get(
-        rec.activeGalleryId || rec.marker.content.mediaId
-      );
-      if (
-        activeAsset?.kind === "video" &&
-        activeAsset.element instanceof HTMLVideoElement &&
-        activeAsset.canvas &&
-        activeAsset.ctx &&
-        activeAsset.texture &&
-        activeAsset.element.readyState >= 2
-      ) {
-        const vid = activeAsset.element;
-        const vDur = Math.max(0.1, vid.duration || 5);
-        const localT = dt % vDur;
-        if (Math.abs(vid.currentTime - localT) > 0.03) {
-          vid.currentTime = localT;
+      if (!isExporting) {
+        const activeAsset = this.mediaManager.get(
+          rec.activeGalleryId || rec.marker.content.mediaId
+        );
+        if (
+          activeAsset?.kind === "video" &&
+          activeAsset.element instanceof HTMLVideoElement &&
+          activeAsset.element.readyState >= 2
+        ) {
+          const vid = activeAsset.element;
+          const vDur = Math.max(0.1, vid.duration || 5);
+          const localT = dt % vDur;
+          if (Math.abs(vid.currentTime - localT) > 0.03) {
+            vid.currentTime = localT;
+          }
+          this.mediaManager.drawVideoFrame(activeAsset);
         }
-        activeAsset.ctx.clearRect(
-          0,
-          0,
-          activeAsset.canvas.width,
-          activeAsset.canvas.height
-        );
-        activeAsset.ctx.drawImage(
-          vid,
-          0,
-          0,
-          activeAsset.canvas.width,
-          activeAsset.canvas.height
-        );
-        activeAsset.texture.source.update();
       }
     }
   }

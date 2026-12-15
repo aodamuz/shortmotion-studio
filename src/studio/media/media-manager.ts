@@ -137,4 +137,34 @@ export class MediaManager {
 
     return Promise.all(tasks).then(() => undefined);
   }
+
+  public drawVideoFrame(asset: MediaAsset): void {
+    if (
+      asset.kind !== "video" ||
+      !(asset.element instanceof HTMLVideoElement) ||
+      !asset.canvas ||
+      !asset.ctx ||
+      !asset.texture
+    ) {
+      return;
+    }
+    asset.ctx.clearRect(0, 0, asset.canvas.width, asset.canvas.height);
+    asset.ctx.drawImage(
+      asset.element,
+      0,
+      0,
+      asset.canvas.width,
+      asset.canvas.height
+    );
+    asset.texture.source.update();
+  }
+
+  public dispose(): void {
+    for (const asset of this.assets.values()) {
+      if (asset.url.startsWith("blob:")) {
+        URL.revokeObjectURL(asset.url);
+      }
+    }
+    this.assets.clear();
+  }
 }

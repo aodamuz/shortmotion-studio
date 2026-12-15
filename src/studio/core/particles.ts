@@ -64,9 +64,16 @@ export function createParticleSeedBank(
 
 export function evaluateParticlesAtTime(
   bank: ParticleSeedBank,
-  t: number
+  t: number,
+  out?: ParticleFrame
 ): ParticleFrame {
-  const ambientOut: AmbientParticleState[] = bank.ambient.map((p) => {
+  const ambientOut: AmbientParticleState[] = out ? out.ambient : [];
+  const burstsOut: BurstParticleState[] = out ? out.bursts : [];
+  ambientOut.length = 0;
+  burstsOut.length = 0;
+
+  for (let i = 0; i < bank.ambient.length; i++) {
+    const p = bank.ambient[i];
     const x = wrapCoord(
       p.baseX + p.vx * t + Math.sin(t * 1.4 + p.phase) * 26,
       -20,
@@ -78,16 +85,15 @@ export function evaluateParticlesAtTime(
       1940
     );
     const twinkle = 0.5 + 0.5 * Math.sin(t * 2.8 + p.phase);
-    return {
+    ambientOut.push({
       x,
       y,
       size: p.size,
       alpha: p.alphaBase * (0.4 + 0.6 * twinkle),
       isAccent: p.isAccent,
-    };
-  });
+    });
+  }
 
-  const burstsOut: BurstParticleState[] = [];
   const burstLife = 1.05;
   for (const burst of bank.bursts) {
     const dt = t - burst.startTime;
@@ -111,7 +117,7 @@ export function evaluateParticlesAtTime(
     }
   }
 
-  return { ambient: ambientOut, bursts: burstsOut };
+  return out ?? { ambient: ambientOut, bursts: burstsOut };
 }
 
 export function evaluateCameraShakeAtTime(
