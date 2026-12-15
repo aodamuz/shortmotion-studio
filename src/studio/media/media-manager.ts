@@ -235,20 +235,20 @@ export class MediaManager {
         vid.removeEventListener("error", onError);
       };
 
-      const finalizeSuccess = () => {
+      const commitVideoAsset = (drawInitialFrame: boolean) => {
         if (settled) return;
-        const vw = vid.videoWidth;
-        const vh = vid.videoHeight;
-        if (vw <= 0 || vh <= 0 || vid.readyState < 2) return;
-
         settled = true;
         cleanupListeners();
 
+        const vw = vid.videoWidth;
+        const vh = vid.videoHeight;
         const vc = document.createElement("canvas");
         vc.width = vw;
         vc.height = vh;
         const vctx = vc.getContext("2d");
-        vctx?.drawImage(vid, 0, 0, vw, vh);
+        if (drawInitialFrame) {
+          vctx?.drawImage(vid, 0, 0, vw, vh);
+        }
 
         const prev = this.assets.get(id);
         const isUploaded = Boolean(
@@ -278,7 +278,8 @@ export class MediaManager {
           canvas: vc,
           ctx: vctx,
           texture,
-          duration: Number.isFinite(vid.duration) && vid.duration > 0 ? vid.duration : 5,
+          duration:
+            Number.isFinite(vid.duration) && vid.duration > 0 ? vid.duration : 5,
         });
         disposeMediaAssetResources(prev);
         resolve(true);
@@ -286,7 +287,7 @@ export class MediaManager {
 
       const onMetadataOrData = () => {
         if (vid.videoWidth > 0 && vid.videoHeight > 0 && vid.readyState >= 2) {
-          finalizeSuccess();
+          commitVideoAsset(true);
         }
       };
 
@@ -302,48 +303,7 @@ export class MediaManager {
       timeoutId = window.setTimeout(() => {
         if (settled) return;
         if (vid.videoWidth > 0 && vid.videoHeight > 0 && vid.readyState >= 1) {
-          // Force readyState fallback if metadata arrived without loadeddata
-          settled = true;
-          cleanupListeners();
-          const vw = vid.videoWidth;
-          const vh = vid.videoHeight;
-          const vc = document.createElement("canvas");
-          vc.width = vw;
-          vc.height = vh;
-          const vctx = vc.getContext("2d");
-          if (vid.readyState >= 2) {
-            vctx?.drawImage(vid, 0, 0, vw, vh);
-          }
-          const prev = this.assets.get(id);
-          const isUploaded = Boolean(
-            meta?.uploaded || this.uploadedIds.has(id) || source === "uploaded"
-          );
-          if (isUploaded) this.uploadedIds.add(id);
-          const texture = new PIXI.Texture({
-            source: new PIXI.CanvasSource({ resource: vc, scaleMode: "linear" }),
-          });
-          this.assets.set(id, {
-            id,
-            name,
-            fileName,
-            kind: "video",
-            category,
-            source,
-            url,
-            objectUrl: localObjectUrl,
-            relativePath,
-            sizeBytes: meta?.sizeBytes ?? file?.size,
-            mtimeMs: meta?.mtimeMs,
-            uploaded: isUploaded,
-            file,
-            element: vid,
-            canvas: vc,
-            ctx: vctx,
-            texture,
-            duration: Number.isFinite(vid.duration) && vid.duration > 0 ? vid.duration : 5,
-          });
-          disposeMediaAssetResources(prev);
-          resolve(true);
+          commitVideoAsset(vid.readyState >= 2);
         } else {
           onError();
         }
@@ -664,18 +624,19 @@ export class MediaManager {
   public preloadApparelAssets(): Promise<void> {
     if (APPAREL_MEDIA_MANIFEST.length === 0) return Promise.resolve();
     return Promise.all(
-      APPAREL_MEDIA_MANIFEST.map((item) =>
-        this.loadImageAsset(
+      APPAREL_MEDIA_MANIFEST.map((item) => {
+        const cleanFile = item.file.replace(/^images\//, "");
+        return this.loadImageAsset(
           item.id,
           item.name,
-          item.file,
-          resolveBundledAssetUrl(item.file, "images"),
+          cleanFile,
+          resolveBundledAssetUrl(cleanFile, "images"),
           "images",
           "container",
-          `media/images/${item.file}`,
+          `media/images/${cleanFile}`,
           null
-        )
-      )
+        );
+      })
     ).then(() => undefined);
   }
 

@@ -1,8 +1,14 @@
-import { memo } from "react";
-import { clamp } from "@studio/core/math";
+import { memo, useMemo } from "react";
+import { clamp, clampFinite } from "@studio/core/math";
+import {
+  PARTICLE_STYLE_OPTIONS,
+  SCENE_EFFECT_OPTIONS,
+  SCENE_REACTIVITY_PRESETS,
+} from "@studio/core/options";
 import { useProjectStore } from "@studio/store/project-store";
 import { studioRuntime } from "@studio/studio-runtime";
 import type { SceneContent } from "@studio/types";
+import { InspectorAccordion, InspectorSelect } from "./InspectorControls";
 import RangeField from "./RangeField";
 
 interface EffectsAudioSectionProps {
@@ -16,48 +22,46 @@ export default memo(function EffectsAudioSection({
     (s) => s.script.audioReactivity
   );
 
-  const fxIntensity = Number.isFinite(content.sceneEffectIntensity)
-    ? clamp(Number(content.sceneEffectIntensity), 0, 2)
-    : 1;
-  const particleDensity = Number.isFinite(content.particleDensity)
-    ? clamp(Number(content.particleDensity), 0, 2)
-    : 1;
+  const fxIntensity = clampFinite(content.sceneEffectIntensity, 0, 2, 1);
+  const particleDensity = clampFinite(content.particleDensity, 0, 2, 1);
+  const masterReactivity = clampFinite(globalAudioReactivity, 0, 2, 1);
+
+  const sceneReactivityValue =
+    typeof content.audioReactivity === "number" &&
+    Number.isFinite(content.audioReactivity)
+      ? String(content.audioReactivity)
+      : "";
+
+  const sceneReactivityOptions = useMemo(() => {
+    if (
+      sceneReactivityValue === "" ||
+      SCENE_REACTIVITY_PRESETS.some(
+        (opt) => opt.value === sceneReactivityValue
+      )
+    ) {
+      return SCENE_REACTIVITY_PRESETS;
+    }
+    const pct = Math.round(Number.parseFloat(sceneReactivityValue) * 100);
+    return [
+      ...SCENE_REACTIVITY_PRESETS,
+      { value: sceneReactivityValue, label: `${pct}% Custom` },
+    ];
+  }, [sceneReactivityValue]);
 
   return (
-    <details className="group">
-      <summary className="px-3 py-2 font-semibold text-slate-200 cursor-pointer select-none flex items-center justify-between hover:bg-white/5">
-        <span>4. Effects, Particles &amp; Audio</span>
-        <span className="text-slate-500 text-2xs group-open:rotate-180 transition-transform">
-          ▾
-        </span>
-      </summary>
+    <InspectorAccordion title="4. Effects, Particles & Audio">
       <div className="px-3 pb-3 pt-1 grid grid-cols-2 gap-2">
-        <label className="flex flex-col gap-1 col-span-2">
-          <span className="text-slate-400">Scene Overlay Effect</span>
-          <select
-            value={content.sceneEffect || "none"}
-            onChange={(e) =>
-              studioRuntime.updateSelectedMarker({
-                content: { sceneEffect: e.target.value },
-              })
-            }
-            className="bg-studio-surface border border-white/10 rounded px-2 py-1.5 text-slate-100 focus:outline-none focus:border-studio-accent"
-          >
-            <option value="none">None</option>
-            <option value="vignette-heavy">Cinematic Vignette</option>
-            <option value="scanlines">CRT Scanlines</option>
-            <option value="chromatic-pulse">Beat Flash Pulse</option>
-            <option value="letterbox">Cinema Letterbox</option>
-            <option value="film-grain">Film Grain</option>
-            <option value="glow-bloom">Soft Accent Bloom</option>
-            <option value="hud-brackets">HUD Viewfinder</option>
-            <option value="speed-lines">Action Speed Lines</option>
-            <option value="spotlight">Stage Spotlight</option>
-            <option value="prism-border">Prism Neon Border</option>
-            <option value="halftone-dots">Pop Halftone Dots</option>
-            <option value="glitch-bars">Glitch Tear Bars</option>
-          </select>
-        </label>
+        <InspectorSelect
+          label="Scene Overlay Effect"
+          value={content.sceneEffect || "none"}
+          options={SCENE_EFFECT_OPTIONS}
+          colSpan2
+          onChange={(val) =>
+            studioRuntime.updateSelectedMarker({
+              content: { sceneEffect: val },
+            })
+          }
+        />
 
         <RangeField
           label="Overlay Intensity"
@@ -74,24 +78,16 @@ export default memo(function EffectsAudioSection({
           }
         />
 
-        <label className="flex flex-col gap-1">
-          <span className="text-slate-400">Particles</span>
-          <select
-            value={content.particleStyle || "default"}
-            onChange={(e) =>
-              studioRuntime.updateSelectedMarker({
-                content: { particleStyle: e.target.value },
-              })
-            }
-            className="bg-studio-surface border border-white/10 rounded px-2 py-1.5 text-slate-100 focus:outline-none focus:border-studio-accent"
-          >
-            <option value="default">Ambient + Bursts</option>
-            <option value="sparks">Fast Sparks</option>
-            <option value="bokeh">Soft Bokeh</option>
-            <option value="snow">Falling Snow</option>
-            <option value="none">None</option>
-          </select>
-        </label>
+        <InspectorSelect
+          label="Particles"
+          value={content.particleStyle || "default"}
+          options={PARTICLE_STYLE_OPTIONS}
+          onChange={(val) =>
+            studioRuntime.updateSelectedMarker({
+              content: { particleStyle: val },
+            })
+          }
+        />
 
         <RangeField
           label="Density"
@@ -108,60 +104,37 @@ export default memo(function EffectsAudioSection({
           }
         />
 
-        <label className="flex flex-col gap-1">
-          <span className="text-slate-400">Master Reactivity</span>
-          <select
-            value={String(globalAudioReactivity ?? 1)}
-            onChange={(e) =>
-              studioRuntime.updateSelectedMarker(
-                {},
-                Number.parseFloat(e.target.value)
-              )
-            }
-            className="bg-studio-surface border border-white/10 rounded px-2 py-1.5 text-slate-100 focus:outline-none focus:border-studio-accent"
-          >
-            <option value="0">0% Off</option>
-            <option value="0.55">55% Subtle</option>
-            <option value="1">100% Dynamic</option>
-            <option value="1.5">150% Intense</option>
-            <option value="2">200% Max</option>
-          </select>
-        </label>
+        <RangeField
+          label="Master Reactivity"
+          valueText={`${Math.round(masterReactivity * 100)}%`}
+          value={masterReactivity}
+          min={0}
+          max={2}
+          step={0.05}
+          alignTop
+          onChange={(val) => studioRuntime.updateSelectedMarker({}, val)}
+        />
 
-        <label className="flex flex-col gap-1">
-          <span className="text-slate-400">Scene Reactivity</span>
-          <select
-            value={
-              typeof content.audioReactivity === "number"
-                ? String(content.audioReactivity)
-                : ""
-            }
-            onChange={(e) => {
-              const raw = e.target.value;
-              if (raw === "") {
+        <InspectorSelect
+          label="Scene Reactivity"
+          value={sceneReactivityValue}
+          options={sceneReactivityOptions}
+          onChange={(raw) => {
+            if (raw === "") {
+              studioRuntime.updateSelectedMarker({
+                content: { clearAudioReactivity: true },
+              });
+            } else {
+              const parsed = Number.parseFloat(raw);
+              if (Number.isFinite(parsed)) {
                 studioRuntime.updateSelectedMarker({
-                  content: { clearAudioReactivity: true },
+                  content: { audioReactivity: clamp(parsed, 0, 2) },
                 });
-              } else {
-                const parsed = Number.parseFloat(raw);
-                if (Number.isFinite(parsed)) {
-                  studioRuntime.updateSelectedMarker({
-                    content: { audioReactivity: clamp(parsed, 0, 2) },
-                  });
-                }
               }
-            }}
-            className="bg-studio-surface border border-white/10 rounded px-2 py-1.5 text-slate-100 focus:outline-none focus:border-studio-accent"
-          >
-            <option value="">Use Master</option>
-            <option value="0">0% Calm</option>
-            <option value="0.5">50% Subtle</option>
-            <option value="1">100% Dynamic</option>
-            <option value="1.5">150% Intense</option>
-            <option value="2">200% Max</option>
-          </select>
-        </label>
+            }
+          }}
+        />
       </div>
-    </details>
+    </InspectorAccordion>
   );
 });

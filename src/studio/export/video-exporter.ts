@@ -1,5 +1,10 @@
 import * as Mp4Muxer from "mp4-muxer";
-import { clamp, computeActiveSceneState, getStageDimensions } from "@studio/core/math";
+import {
+  clamp,
+  computeActiveSceneState,
+  getStageDimensions,
+  resolveGallerySlotIndex,
+} from "@studio/core/math";
 import type { AudioManager } from "@studio/media/audio-manager";
 import type { MediaManager } from "@studio/media/media-manager";
 import type { StageEngine } from "@studio/renderer/stage-engine";
@@ -134,10 +139,10 @@ export class VideoExporter {
       const dt = Math.max(0, t - m.startTime);
       let galleryId = m.content.mediaId;
       if (rec.loadedGalleryIds.length > 0) {
-        const slotDur = Math.max(0.5, m.duration / rec.loadedGalleryIds.length);
-        const slotIdx = Math.min(
-          rec.loadedGalleryIds.length - 1,
-          Math.floor(dt / slotDur)
+        const slotIdx = resolveGallerySlotIndex(
+          rec.loadedGalleryIds.length,
+          m.duration,
+          dt
         );
         galleryId = rec.loadedGalleryIds[slotIdx];
       }
@@ -191,6 +196,7 @@ export class VideoExporter {
 
     let muxer: Mp4Muxer.Muxer<Mp4Muxer.ArrayBufferTarget> | null = null;
     let encoder: VideoEncoder | null = null;
+    let encoderError: Error | null = null;
     let webmWriter: {
       addFrame: (c: HTMLCanvasElement) => void;
       complete: () => Promise<Blob>;
@@ -205,7 +211,9 @@ export class VideoExporter {
         });
         encoder = new VideoEncoder({
           output: (chunk, meta) => muxer?.addVideoChunk(chunk, meta),
-          error: (err) => console.error("VideoEncoder error:", err),
+          error: (err) => {
+            encoderError = err instanceof Error ? err : new Error(String(err));
+          },
         });
         encoder.configure({
           codec,
@@ -226,19 +234,24 @@ export class VideoExporter {
 
       for (let frame = 0; frame < totalFrames; frame++) {
         if (this.cancelled) break;
+        if (encoderError) throw encoderError;
 
         const t = frame / fps;
         await this.syncActiveVideosForExport(script, t);
-        const audio = this.audioManager.getEffectiveAudio(
-          t,
-          script.audioReactivity
-        );
+        const activeState = computeActiveSceneState(script.markers, t);
+        const sceneReact = activeState?.marker.content.audioReactivity;
+        const effectiveReact =
+          typeof sceneReact === "number" && Number.isFinite(sceneReact)
+            ? sceneReact
+            : script.audioReactivity;
+        const audio = this.audioManager.getEffectiveAudio(t, effectiveReact);
         this.stageEngine.renderFrame(script, t, audio, true, false);
 
         if (useMp4 && encoder) {
-          while (encoder.encodeQueueSize > 4 && !this.cancelled) {
+          while (encoder.encodeQueueSize > 4 && !this.cancelled && !encoderError) {
             await new Promise((r) => window.setTimeout(r, 8));
           }
+          if (encoderError) throw encoderError;
           if (this.cancelled) break;
           const timestampUs = Math.round((frame * 1_000_000) / fps);
           const durationUs = Math.round(1_000_000 / fps);
@@ -259,9 +272,12 @@ export class VideoExporter {
         }
       }
 
+      if (encoderError) throw encoderError;
+
       if (!this.cancelled) {
         if (useMp4 && encoder && muxer) {
           await encoder.flush();
+          if (encoderError) throw encoderError;
           encoder.close();
           muxer.finalize();
           downloadBlob(
@@ -276,6 +292,13 @@ export class VideoExporter {
         encoder.close();
       }
     } catch (err) {
+      if (encoder && encoder.state !== "closed") {
+        try {
+          encoder.close();
+        } catch {
+          // ignore close failure after encoder error
+        }
+      }
       callbacks.onError(err instanceof Error ? err.message : String(err));
     } finally {
       this.isExporting = false;

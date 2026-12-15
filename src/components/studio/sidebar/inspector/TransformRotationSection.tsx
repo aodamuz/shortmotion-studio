@@ -1,7 +1,8 @@
 import { memo } from "react";
-import { clamp, normalizeAngleDeg } from "@studio/core/math";
+import { clampFinite, normalizeAngleDeg } from "@studio/core/math";
 import { studioRuntime } from "@studio/studio-runtime";
 import type { SceneContent } from "@studio/types";
+import { InspectorAccordion } from "./InspectorControls";
 import RangeField from "./RangeField";
 
 interface TransformRotationSectionProps {
@@ -11,21 +12,11 @@ interface TransformRotationSectionProps {
 export default memo(function TransformRotationSection({
   content,
 }: TransformRotationSectionProps) {
-  const headlineScale = Number.isFinite(content.headlineScale)
-    ? clamp(Number(content.headlineScale), 0.5, 1.8)
-    : 1;
-  const mediaScale = Number.isFinite(content.mediaScale)
-    ? clamp(Number(content.mediaScale), 0.5, 1.8)
-    : 1;
-  const headlineOffsetY = Number.isFinite(content.headlineOffsetY)
-    ? clamp(Number(content.headlineOffsetY), -400, 400)
-    : 0;
-  const sublineOffsetY = Number.isFinite(content.sublineOffsetY)
-    ? clamp(Number(content.sublineOffsetY), -400, 400)
-    : 0;
-  const mediaOffsetY = Number.isFinite(content.mediaOffsetY)
-    ? clamp(Number(content.mediaOffsetY), -400, 400)
-    : 0;
+  const headlineScale = clampFinite(content.headlineScale, 0.5, 1.8, 1);
+  const mediaScale = clampFinite(content.mediaScale, 0.5, 1.8, 1);
+  const headlineOffsetY = clampFinite(content.headlineOffsetY, -400, 400, 0);
+  const sublineOffsetY = clampFinite(content.sublineOffsetY, -400, 400, 0);
+  const mediaOffsetY = clampFinite(content.mediaOffsetY, -400, 400, 0);
 
   const bgRot = normalizeAngleDeg(content.bgRotation, 5);
   const headlineRot = normalizeAngleDeg(content.headlineRotation, 5);
@@ -33,13 +24,7 @@ export default memo(function TransformRotationSection({
   const mediaRot = normalizeAngleDeg(content.mediaRotation, 5);
 
   return (
-    <details className="group">
-      <summary className="px-3 py-2 font-semibold text-slate-200 cursor-pointer select-none flex items-center justify-between hover:bg-white/5">
-        <span>5. Transform &amp; Rotation</span>
-        <span className="text-slate-500 text-2xs group-open:rotate-180 transition-transform">
-          ▾
-        </span>
-      </summary>
+    <InspectorAccordion title="5. Transform & Rotation">
       <div className="px-3 pb-3 pt-1 grid grid-cols-2 gap-2.5">
         <RangeField
           label="Headline Scale"
@@ -160,6 +145,6 @@ export default memo(function TransformRotationSection({
           }
         />
       </div>
-    </details>
+    </InspectorAccordion>
   );
 });

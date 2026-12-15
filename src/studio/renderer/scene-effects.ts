@@ -88,16 +88,14 @@ export function renderVectorBackground(
     const padY = isWide ? 72 : 140;
     g.moveTo(padX, padY)
       .lineTo(padX + tickW, padY)
+      .moveTo(W - padX, H - padY)
+      .lineTo(W - padX - tickW, H - padY)
       .stroke({ color: accentCol, width: 2.5, alpha: 0.45 });
     g.moveTo(W - padX, padY)
       .lineTo(W - padX - tickW, padY)
-      .stroke({ color: secCol, width: 2.5, alpha: 0.45 });
-    g.moveTo(padX, H - padY)
+      .moveTo(padX, H - padY)
       .lineTo(padX + tickW, H - padY)
       .stroke({ color: secCol, width: 2.5, alpha: 0.45 });
-    g.moveTo(W - padX, H - padY)
-      .lineTo(W - padX - tickW, H - padY)
-      .stroke({ color: accentCol, width: 2.5, alpha: 0.45 });
     return;
   }
 
@@ -513,8 +511,9 @@ export function renderSceneEffectOverlay(
     const offset = Math.floor((t * 36) % 12);
     const alpha = clamp(0.24 * k, 0, 0.65);
     for (let y = offset; y < H; y += 12) {
-      g.rect(0, y, W, 3).fill({ color: 0x000000, alpha });
+      g.rect(0, y, W, 3);
     }
+    g.fill({ color: 0x000000, alpha });
     return;
   }
 
@@ -533,8 +532,7 @@ export function renderSceneEffectOverlay(
 
   if (effect === "letterbox") {
     const barH = (W > H ? 110 : 165) * clamp(k, 0.4, 1.45);
-    g.rect(0, 0, W, barH).fill({ color: 0x000000, alpha: 0.94 });
-    g.rect(0, H - barH, W, barH).fill({ color: 0x000000, alpha: 0.94 });
+    g.rect(0, 0, W, barH).rect(0, H - barH, W, barH).fill({ color: 0x000000, alpha: 0.94 });
     g.rect(0, barH, W, 2).fill({ color: accentCol, alpha: 0.45 });
     g.rect(0, H - barH - 2, W, 2).fill({ color: secCol, alpha: 0.45 });
     return;
@@ -545,14 +543,19 @@ export function renderSceneEffectOverlay(
     g.rect(0, 0, W, H).fill({ color: 0xffffff, alpha: clamp(flicker * 0.5, 0, 0.2) });
     const seed = Math.floor(t * 24);
     const count = Math.min(90, Math.round(42 * k));
-    for (let i = 0; i < count; i++) {
+    const grainAlpha = clamp(0.18 * k, 0, 0.5);
+    for (let i = 0; i < count; i += 2) {
       const rx = ((seed * 73856093 + i * 19349663) & 0x7fffffff) % W;
       const ry = ((seed * 83492791 + i * 297121507) & 0x7fffffff) % H;
-      g.rect(rx, ry, 4, 4).fill({
-        color: i % 2 === 0 ? 0xffffff : 0x000000,
-        alpha: clamp(0.18 * k, 0, 0.5),
-      });
+      g.rect(rx, ry, 4, 4);
     }
+    g.fill({ color: 0xffffff, alpha: grainAlpha });
+    for (let i = 1; i < count; i += 2) {
+      const rx = ((seed * 73856093 + i * 19349663) & 0x7fffffff) % W;
+      const ry = ((seed * 83492791 + i * 297121507) & 0x7fffffff) % H;
+      g.rect(rx, ry, 4, 4);
+    }
+    g.fill({ color: 0x000000, alpha: grainAlpha });
     return;
   }
 
@@ -573,20 +576,27 @@ export function renderSceneEffectOverlay(
     const arm = (W > H ? 74 : 88) + audio.bass * 16;
     const w = 5;
     const alpha = clamp((0.55 + audio.mid * 0.3) * k, 0, 0.95);
-    // Top-left
-    g.moveTo(pad, pad + arm).lineTo(pad, pad).lineTo(pad + arm, pad).stroke({ color: accentCol, width: w, alpha });
-    // Top-right
-    g.moveTo(W - pad - arm, pad).lineTo(W - pad, pad).lineTo(W - pad, pad + arm).stroke({ color: secCol, width: w, alpha });
-    // Bottom-left
-    g.moveTo(pad, H - pad - arm).lineTo(pad, H - pad).lineTo(pad + arm, H - pad).stroke({ color: secCol, width: w, alpha });
-    // Bottom-right
-    g.moveTo(W - pad - arm, H - pad).lineTo(W - pad, H - pad).lineTo(W - pad, H - pad - arm).stroke({ color: accentCol, width: w, alpha });
-    // Pulsing REC dot top-left
+    g.moveTo(pad, pad + arm)
+      .lineTo(pad, pad)
+      .lineTo(pad + arm, pad)
+      .moveTo(W - pad - arm, H - pad)
+      .lineTo(W - pad, H - pad)
+      .lineTo(W - pad, H - pad - arm)
+      .stroke({ color: accentCol, width: w, alpha });
+    g.moveTo(W - pad - arm, pad)
+      .lineTo(W - pad, pad)
+      .lineTo(W - pad, pad + arm)
+      .moveTo(pad, H - pad - arm)
+      .lineTo(pad, H - pad)
+      .lineTo(pad + arm, H - pad)
+      .stroke({ color: secCol, width: w, alpha });
     const recAlpha = (0.35 + 0.65 * Math.max(0, Math.sin(t * 5.2))) * clamp(k, 0, 1);
     g.circle(pad + 34, pad + 34, 10).fill({ color: accentCol, alpha: recAlpha });
-    // Side crosshair ticks
-    g.moveTo(pad - 12, CY).lineTo(pad + 18, CY).stroke({ color: 0xffffff, width: 2.5, alpha: alpha * 0.7 });
-    g.moveTo(W - pad - 18, CY).lineTo(W - pad + 12, CY).stroke({ color: 0xffffff, width: 2.5, alpha: alpha * 0.7 });
+    g.moveTo(pad - 12, CY)
+      .lineTo(pad + 18, CY)
+      .moveTo(W - pad - 18, CY)
+      .lineTo(W - pad + 12, CY)
+      .stroke({ color: 0xffffff, width: 2.5, alpha: alpha * 0.7 });
     return;
   }
 
@@ -641,19 +651,34 @@ export function renderSceneEffectOverlay(
   if (effect === "halftone-dots") {
     const step = 46;
     const alpha = clamp(0.28 * k, 0, 0.65);
-    for (let y = 24; y < H; y += step) {
+    const maxR = 8 + audio.bass * 4;
+    let hasAccent = false;
+    for (let row = 0, y = 24; y < H; row++, y += step) {
       const edgeY = Math.min(y, H - y) / (H * 0.32);
-      for (let x = 24; x < W; x += step) {
+      for (let col = 0, x = 24; x < W; col++, x += step) {
+        if ((row + col) % 2 !== 0) continue;
         const edgeX = Math.min(x, W - x) / (W * 0.32);
         const edge = Math.min(edgeX, edgeY);
         if (edge >= 1) continue;
-        const rad = (1 - edge) * (8 + audio.bass * 4);
-        g.circle(x, y, rad).fill({
-          color: (x + y) % 2 === 0 ? accentCol : 0x000000,
-          alpha,
-        });
+        g.circle(x, y, (1 - edge) * maxR);
+        hasAccent = true;
       }
     }
+    if (hasAccent) g.fill({ color: accentCol, alpha });
+
+    let hasDark = false;
+    for (let row = 0, y = 24; y < H; row++, y += step) {
+      const edgeY = Math.min(y, H - y) / (H * 0.32);
+      for (let col = 0, x = 24; x < W; col++, x += step) {
+        if ((row + col) % 2 === 0) continue;
+        const edgeX = Math.min(x, W - x) / (W * 0.32);
+        const edge = Math.min(edgeX, edgeY);
+        if (edge >= 1) continue;
+        g.circle(x, y, (1 - edge) * maxR);
+        hasDark = true;
+      }
+    }
+    if (hasDark) g.fill({ color: 0x000000, alpha });
     return;
   }
 

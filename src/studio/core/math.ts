@@ -10,6 +10,17 @@ export function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
 }
 
+export function clampFinite(
+  val: unknown,
+  min: number,
+  max: number,
+  fallback: number
+): number {
+  if (val === undefined || val === null || val === "") return fallback;
+  const num = Number(val);
+  return Number.isFinite(num) ? clamp(num, min, max) : fallback;
+}
+
 export function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
@@ -172,3 +183,14 @@ export function getStageDimensions(
   };
 }
 
+export function resolveGallerySlotIndex(
+  galleryCount: number,
+  duration: number,
+  dt: number
+): number {
+  if (galleryCount <= 1) return 0;
+  const safeDuration = Math.max(0.2, duration);
+  const slotDur = Math.max(1.15, safeDuration / galleryCount);
+  const clampedDt = Math.max(0, dt);
+  return clamp(Math.floor(clampedDt / slotDur), 0, galleryCount - 1);
+}

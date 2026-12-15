@@ -1,31 +1,13 @@
 import { memo, useMemo } from "react";
 import { matchesAssetCategoryFilter } from "@studio/core/assets-catalog";
 import { useProjectStore } from "@studio/store/project-store";
-import {
-  bundledEntriesToSummaries,
-  PROCEDURAL_CORE_SUMMARY,
-} from "@studio/store/studio-helpers";
-import type { BundledAssetEntry } from "@studio/types";
+import { useStudioAssets } from "../useStudioAssets";
 import AssetFilterBar from "./AssetFilterBar";
 import MediaAssetCard from "./MediaAssetCard";
 
-interface MediaLibraryListProps {
-  initialAssets?: BundledAssetEntry[];
-}
-
-export default memo(function MediaLibraryList({
-  initialAssets,
-}: MediaLibraryListProps) {
-  const storeAssets = useProjectStore((s) => s.assets);
-  const assetsHydrated = useProjectStore((s) => s.assetsHydrated);
+export default memo(function MediaLibraryList() {
+  const assets = useStudioAssets();
   const activeAssetFilter = useProjectStore((s) => s.activeAssetFilter);
-
-  const assets = useMemo(() => {
-    if (!assetsHydrated && initialAssets && initialAssets.length > 0) {
-      return [PROCEDURAL_CORE_SUMMARY, ...bundledEntriesToSummaries(initialAssets)];
-    }
-    return storeAssets;
-  }, [assetsHydrated, initialAssets, storeAssets]);
 
   const filteredAssets = useMemo(
     () =>

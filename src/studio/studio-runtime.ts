@@ -1,9 +1,5 @@
-import * as PIXI from "pixi.js";
-import gsap from "gsap";
-import * as Mp4Muxer from "mp4-muxer";
-import { ShortMotionCore } from "./core";
 import { matchesAssetCategoryFilter } from "@studio/core/assets-catalog";
-import { clamp } from "@studio/core/math";
+import { clamp, computeActiveSceneState } from "@studio/core/math";
 import {
   createApparelPromoProjectScript,
   createDefaultProjectScript,
@@ -17,7 +13,7 @@ import {
 import { detectExportMode, VideoExporter } from "@studio/export/video-exporter";
 import { AudioManager } from "@studio/media/audio-manager";
 import { MediaManager } from "@studio/media/media-manager";
-import { StageEngine } from "@studio/renderer/stage-engine";
+import { requiresEngineRebuild, StageEngine } from "@studio/renderer/stage-engine";
 import { playbackStore } from "@studio/store/playback-store";
 import { projectStore } from "@studio/store/project-store";
 import {
@@ -38,13 +34,6 @@ import type {
   VideoAspectRatio,
 } from "@studio/types";
 
-if (typeof window !== "undefined") {
-  window.PIXI = PIXI;
-  window.gsap = gsap;
-  window.Mp4Muxer = Mp4Muxer;
-  window.ShortMotionCore = ShortMotionCore;
-}
-
 class StudioRuntime {
   private readonly mediaManager = new MediaManager();
   private readonly audioManager = new AudioManager();
@@ -62,7 +51,12 @@ class StudioRuntime {
   private rafId = 0;
 
   public async bootstrapStage(viewportEl: HTMLElement): Promise<void> {
-    if (this.bootstrapped || this.bootstrapping) return;
+    if (this.bootstrapped) {
+      this.stageEngine.attachToViewport(viewportEl);
+      this.renderAtTime(playbackStore.getState().currentTime);
+      return;
+    }
+    if (this.bootstrapping) return;
     this.bootstrapping = true;
 
     try {
@@ -203,7 +197,12 @@ class StudioRuntime {
       globalAudioReactivity
     );
     projectStore.setState({ script: nextScript });
-    this.rebuildEngine();
+    if (requiresEngineRebuild(script, nextScript)) {
+      this.rebuildEngine();
+    } else if (this.stageEngine.app) {
+      this.stageEngine.updateScriptLive(nextScript);
+      this.renderAtTime(playbackStore.getState().currentTime);
+    }
   }
 
   public previewMarkerStartTime(markerId: string, rawStartTime: number): void {
@@ -338,9 +337,17 @@ class StudioRuntime {
   public renderAtTime(t: number): void {
     const { script } = projectStore.getState();
     const clampedTime = clamp(t, 0, script.duration);
+    const activePreview = computeActiveSceneState(script.markers, clampedTime);
+    const activeMarker = activePreview?.marker ?? script.markers[0];
+    const sceneReact = activeMarker?.content.audioReactivity;
+    const effectiveReactivity =
+      typeof sceneReact === "number" && Number.isFinite(sceneReact)
+        ? sceneReact
+        : script.audioReactivity;
+
     const audio = this.audioManager.getEffectiveAudio(
       clampedTime,
-      script.audioReactivity
+      effectiveReactivity
     );
     const { isPlaying } = playbackStore.getState();
     const activeState = this.stageEngine.app
@@ -508,40 +515,58 @@ class StudioRuntime {
     );
   }
 
+  private async loadStoredAudioTrack(
+    id: string,
+    url: string,
+    fileName: string,
+    displayName: string,
+    relativePath?: string,
+    skipRender = false
+  ): Promise<boolean> {
+    projectStore.setState({
+      audioStatus: {
+        text: `Loading ${fileName}...`,
+        hasAudio: projectStore.getState().audioStatus.hasAudio,
+      },
+    });
+    const ok = await this.audioManager.loadFromUrl(url, fileName);
+    if (!ok) return false;
+
+    const nextPath = relativePath
+      ? `/${relativePath.replace(/^\/+/, "")}`
+      : url;
+    projectStore.setState({
+      script: {
+        ...projectStore.getState().script,
+        audioAssetId: id,
+        audioPath: nextPath,
+      },
+    });
+    const dur =
+      this.audioManager.state.buffer?.duration ??
+      this.audioManager.state.bank?.duration ??
+      projectStore.getState().script.duration;
+    this.updateAudioStatus(
+      `Loaded: ${displayName} (${dur.toFixed(1)}s)`,
+      true,
+      skipRender
+    );
+    return true;
+  }
+
   public async loadInitialAudio(skipRender = false): Promise<void> {
     const bundledAudio = this.mediaManager.getBundledAudio();
-    const { script } = projectStore.getState();
     if (bundledAudio.length > 0) {
       const first = bundledAudio[0];
-      projectStore.setState({
-        audioStatus: {
-          text: `Loading ${first.fileName}...`,
-          hasAudio: projectStore.getState().audioStatus.hasAudio,
-        },
-      });
-      const ok = await this.audioManager.loadFromUrl(first.url, first.fileName);
-      if (ok) {
-        const nextPath = first.relativePath
-          ? `/${first.relativePath.replace(/^\/+/, "")}`
-          : first.url;
-        projectStore.setState({
-          script: {
-            ...projectStore.getState().script,
-            audioAssetId: first.id,
-            audioPath: nextPath,
-          },
-        });
-        const dur =
-          this.audioManager.state.buffer?.duration ??
-          this.audioManager.state.bank?.duration ??
-          script.duration;
-        this.updateAudioStatus(
-          `Loaded: ${first.name} (${dur.toFixed(1)}s)`,
-          true,
-          skipRender
-        );
-        return;
-      }
+      const ok = await this.loadStoredAudioTrack(
+        first.id,
+        first.url,
+        first.fileName,
+        first.name,
+        first.relativePath,
+        skipRender
+      );
+      if (ok) return;
     }
     await this.loadBundledPromoAudio(skipRender);
   }
@@ -550,7 +575,7 @@ class StudioRuntime {
     const { script } = projectStore.getState();
     projectStore.setState({
       audioStatus: {
-        text: "Analyzing promo_107bb0ea.wav...",
+        text: "Analyzing promo.wav...",
         hasAudio: projectStore.getState().audioStatus.hasAudio,
       },
     });
@@ -576,30 +601,15 @@ class StudioRuntime {
     displayName: string,
     relativePath?: string
   ): Promise<void> {
-    projectStore.setState({
-      audioStatus: {
-        text: `Loading ${fileName}...`,
-        hasAudio: projectStore.getState().audioStatus.hasAudio,
-      },
-    });
-    const ok = await this.audioManager.loadFromUrl(url, fileName);
-    if (ok) {
-      const nextPath = relativePath
-        ? `/${relativePath.replace(/^\/+/, "")}`
-        : url;
-      projectStore.setState({
-        script: {
-          ...projectStore.getState().script,
-          audioAssetId: id,
-          audioPath: nextPath,
-        },
-      });
-      const dur =
-        this.audioManager.state.buffer?.duration ??
-        this.audioManager.state.bank?.duration ??
-        projectStore.getState().script.duration;
-      this.updateAudioStatus(`Loaded: ${displayName} (${dur.toFixed(1)}s)`, true);
-    } else {
+    const ok = await this.loadStoredAudioTrack(
+      id,
+      url,
+      fileName,
+      displayName,
+      relativePath,
+      false
+    );
+    if (!ok) {
       projectStore.setState({
         audioStatus: {
           text: "Unable to decode audio track.",
@@ -779,12 +789,10 @@ class StudioRuntime {
         }));
       },
       onError: (msg) => {
-        projectStore.setState((s) => ({
-          exportProgress: {
-            ...s.exportProgress,
-            detail: `Export error: ${msg}`,
-          },
-        }));
+        projectStore.getState().setMediaUploadStatus({
+          message: `Export error: ${msg}`,
+          isError: true,
+        });
       },
       onFinish: () => {
         projectStore.setState((s) => ({
@@ -805,12 +813,10 @@ class StudioRuntime {
   public exportBundleZip(): void {
     const { script } = projectStore.getState();
     void exportProjectBundleZip(script, this.mediaManager).catch(() => {
-      projectStore.setState((s) => ({
-        exportProgress: {
-          ...s.exportProgress,
-          detail: "Unable to generate ZIP bundle.",
-        },
-      }));
+      projectStore.getState().setMediaUploadStatus({
+        message: "Unable to generate ZIP bundle.",
+        isError: true,
+      });
     });
   }
 

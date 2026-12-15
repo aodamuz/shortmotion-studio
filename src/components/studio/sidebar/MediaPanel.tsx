@@ -1,14 +1,9 @@
 import { useProjectStore } from "@studio/store/project-store";
-import type { BundledAssetEntry } from "@studio/types";
 import ActiveAudioCard from "./media/ActiveAudioCard";
 import MediaDropzone from "./media/MediaDropzone";
 import MediaLibraryList from "./media/MediaLibraryList";
 
-interface MediaPanelProps {
-  initialAssets?: BundledAssetEntry[];
-}
-
-export default function MediaPanel({ initialAssets }: MediaPanelProps) {
+export default function MediaPanel() {
   const visible = useProjectStore((s) => s.sidebarTab === "media");
 
   return (
@@ -19,7 +14,7 @@ export default function MediaPanel({ initialAssets }: MediaPanelProps) {
     >
       <ActiveAudioCard />
       <MediaDropzone />
-      <MediaLibraryList initialAssets={initialAssets} />
+      <MediaLibraryList />
     </section>
   );
 }

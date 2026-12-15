@@ -176,48 +176,12 @@ export class AudioManager {
     }
   }
 
-  public loadBundledPromoAudio(fallbackDuration: number): Promise<boolean> {
-    const audioUrl = resolveBundledAssetUrl("promo_107bb0ea.wav");
-    return new Promise((resolve) => {
-      try {
-        const xhr = new XMLHttpRequest();
-        xhr.open("GET", audioUrl, true);
-        xhr.responseType = "arraybuffer";
-        xhr.onload = async () => {
-          if (
-            (xhr.status === 200 || xhr.status === 0) &&
-            xhr.response &&
-            (xhr.response as ArrayBuffer).byteLength > 44
-          ) {
-            const arrayBuf = xhr.response as ArrayBuffer;
-            const objUrl = URL.createObjectURL(
-              new Blob([arrayBuf], { type: "audio/wav" })
-            );
-            try {
-              await this.decodeAndBuildState(
-                arrayBuf,
-                objUrl,
-                "promo_107bb0ea.wav"
-              );
-              resolve(true);
-              return;
-            } catch {
-              URL.revokeObjectURL(objUrl);
-            }
-          }
-          this.loadDemoBeat(fallbackDuration);
-          resolve(false);
-        };
-        xhr.onerror = () => {
-          this.loadDemoBeat(fallbackDuration);
-          resolve(false);
-        };
-        xhr.send();
-      } catch {
-        this.loadDemoBeat(fallbackDuration);
-        resolve(false);
-      }
-    });
+  public async loadBundledPromoAudio(fallbackDuration: number): Promise<boolean> {
+    const audioUrl = resolveBundledAssetUrl("promo.wav", "audio");
+    const ok = await this.loadFromUrl(audioUrl, "promo.wav");
+    if (ok) return true;
+    this.loadDemoBeat(fallbackDuration);
+    return false;
   }
 
   public async loadFromUrl(
@@ -267,6 +231,10 @@ export class AudioManager {
       muted: this.state.muted,
       isDemo: false,
     };
+  }
+
+  public dispose(): void {
+    this.clear();
   }
 
   public toggleMute(): boolean {

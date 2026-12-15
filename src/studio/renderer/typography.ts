@@ -78,12 +78,18 @@ export function createKineticHeadline(marker: SceneMarker): KineticHeadlineObj {
             }),
           });
           chText.anchor.set(0.5);
+          const pulseWrap = new PIXI.Container();
+          if (isHighlighted) {
+            pulseWrap.scale.set(1.08);
+          }
+          pulseWrap.addChild(chText);
+
           const unitWrap = new PIXI.Container();
-          unitWrap.addChild(chText);
+          unitWrap.addChild(pulseWrap);
           unitWrap.x = cursorX + chText.width / 2;
           cursorX += chText.width + 2;
           innerLine.addChild(unitWrap);
-          units.push({ node: unitWrap, isHighlighted });
+          units.push({ node: unitWrap, pulseNode: pulseWrap, isHighlighted });
         }
         if (wIdx < tokens.length - 1) cursorX += baseFontSize * 0.32;
       } else {
@@ -105,7 +111,10 @@ export function createKineticHeadline(marker: SceneMarker): KineticHeadlineObj {
           }),
         });
         wordText.anchor.set(0.5);
-        const wordWrap = new PIXI.Container();
+        const pulseWrap = new PIXI.Container();
+        if (isHighlighted) {
+          pulseWrap.scale.set(1.08);
+        }
         const highlightStyle = content.highlightStyle || "pill";
         if (isHighlighted && marker.type !== "portal-climax" && highlightStyle !== "plain") {
           const deco = new PIXI.Graphics();
@@ -144,13 +153,16 @@ export function createKineticHeadline(marker: SceneMarker): KineticHeadlineObj {
               .fill({ color: accentColorInt, alpha: 0.16 })
               .stroke({ color: accentColorInt, width: 2.5, alpha: 0.85 });
           }
-          wordWrap.addChild(deco);
+          pulseWrap.addChild(deco);
         }
-        wordWrap.addChild(wordText);
+        pulseWrap.addChild(wordText);
+
+        const wordWrap = new PIXI.Container();
+        wordWrap.addChild(pulseWrap);
         wordWrap.x = cursorX + wordText.width / 2;
         cursorX += wordText.width + baseFontSize * 0.32;
         innerLine.addChild(wordWrap);
-        units.push({ node: wordWrap, isHighlighted });
+        units.push({ node: wordWrap, pulseNode: pulseWrap, isHighlighted });
       }
     });
 

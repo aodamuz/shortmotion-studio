@@ -1,7 +1,13 @@
 import { memo, useEffect, useState } from "react";
+import {
+  CAMERA_RIG_OPTIONS,
+  SCENE_TYPE_OPTIONS,
+  TRANSITION_OPTIONS,
+} from "@studio/core/options";
 import { parseRoundedTime } from "@studio/store/studio-helpers";
 import { studioRuntime } from "@studio/studio-runtime";
 import type { SceneMarker } from "@studio/types";
+import { InspectorAccordion, InspectorSelect } from "./InspectorControls";
 
 interface TimingCameraSectionProps {
   marker: SceneMarker;
@@ -51,13 +57,7 @@ export default memo(function TimingCameraSection({
   };
 
   return (
-    <details open className="group">
-      <summary className="px-3 py-2 font-semibold text-slate-200 cursor-pointer select-none flex items-center justify-between hover:bg-white/5">
-        <span>1. Timing &amp; Camera</span>
-        <span className="text-slate-500 text-2xs group-open:rotate-180 transition-transform">
-          ▾
-        </span>
-      </summary>
+    <InspectorAccordion title="1. Timing & Camera" defaultOpen>
       <div className="px-3 pb-3 pt-1 grid grid-cols-2 gap-2">
         <label className="flex flex-col gap-1 col-span-2">
           <span className="text-slate-400">Label</span>
@@ -111,69 +111,32 @@ export default memo(function TimingCameraSection({
           />
         </label>
 
-        <label className="flex flex-col gap-1 col-span-2">
-          <span className="text-slate-400">Scene Layout</span>
-          <select
-            value={marker.type}
-            onChange={(e) =>
-              studioRuntime.updateSelectedMarker({ type: e.target.value })
-            }
-            className="bg-studio-surface border border-white/10 rounded px-2 py-1.5 text-slate-100 focus:outline-none focus:border-studio-accent"
-          >
-            <option value="kinetic-hook">Kinetic Typography</option>
-            <option value="product-showcase">Product / Media 2.5D</option>
-            <option value="portal-climax">Portal Grid Climax</option>
-            <option value="cta-closer">Dynamic CTA Closer</option>
-          </select>
-        </label>
+        <InspectorSelect
+          label="Scene Layout"
+          value={marker.type}
+          options={SCENE_TYPE_OPTIONS}
+          colSpan2
+          onChange={(val) => studioRuntime.updateSelectedMarker({ type: val })}
+        />
 
-        <label className="flex flex-col gap-1">
-          <span className="text-slate-400">Transition In</span>
-          <select
-            value={marker.transition}
-            onChange={(e) =>
-              studioRuntime.updateSelectedMarker({ transition: e.target.value })
-            }
-            className="bg-studio-surface border border-white/10 rounded px-2 py-1.5 text-slate-100 focus:outline-none focus:border-studio-accent"
-          >
-            <option value="slam-cut">Slam Cut</option>
-            <option value="impact-zoom">Impact Zoom</option>
-            <option value="portal-x1000">Portal Zoom x1000</option>
-            <option value="whip-slide">Whip Horizontal</option>
-            <option value="whip-vertical">Whip Vertical</option>
-            <option value="flash-cut">Flash Cut</option>
-            <option value="spin-zoom">Spin Zoom</option>
-            <option value="iris-reveal">Iris Reveal</option>
-            <option value="cross-dissolve">Cross Dissolve</option>
-            <option value="zoom-blur-out">Zoom Blur Out</option>
-            <option value="diamond-wipe">Diamond Wipe</option>
-            <option value="glitch-cut">Glitch Cut</option>
-          </select>
-        </label>
+        <InspectorSelect
+          label="Transition In"
+          value={marker.transition}
+          options={TRANSITION_OPTIONS}
+          onChange={(val) =>
+            studioRuntime.updateSelectedMarker({ transition: val })
+          }
+        />
 
-        <label className="flex flex-col gap-1">
-          <span className="text-slate-400">Camera Rig</span>
-          <select
-            value={marker.camera}
-            onChange={(e) =>
-              studioRuntime.updateSelectedMarker({ camera: e.target.value })
-            }
-            className="bg-studio-surface border border-white/10 rounded px-2 py-1.5 text-slate-100 focus:outline-none focus:border-studio-accent"
-          >
-            <option value="shake-impact">Impact Shake</option>
-            <option value="float-orbit">2.5D Float Orbit</option>
-            <option value="rush-zoom">Rush Zoom</option>
-            <option value="punch-hold">Punch &amp; Hold</option>
-            <option value="dutch-swing">Dutch Swing</option>
-            <option value="pulse-bounce">Pulse Bounce</option>
-            <option value="slow-drift">Slow Drift</option>
-            <option value="pendulum">Pendulum Swing</option>
-            <option value="zoom-out-reveal">Zoom Out Reveal</option>
-            <option value="handheld">Handheld Drift</option>
-            <option value="snap-tilt">Snap Tilt</option>
-          </select>
-        </label>
+        <InspectorSelect
+          label="Camera Rig"
+          value={marker.camera}
+          options={CAMERA_RIG_OPTIONS}
+          onChange={(val) =>
+            studioRuntime.updateSelectedMarker({ camera: val })
+          }
+        />
       </div>
-    </details>
+    </InspectorAccordion>
   );
 });

@@ -74,7 +74,7 @@ const TimelineMarkerChip = memo(function TimelineMarkerChip({
           studioRuntime.commitMarkerDrag();
         }
       }}
-      className={`absolute top-1.5 bottom-1.5 rounded-md border px-2 flex flex-col justify-center overflow-hidden cursor-grab active:cursor-grabbing transition-shadow ${
+      className={`absolute top-1.5 bottom-1.5 rounded-md border px-2 flex flex-col justify-center overflow-hidden cursor-grab active:cursor-grabbing transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-studio-accent ${
         isSelected
           ? "bg-studio-active border-white/60 z-20 shadow-lg"
           : "bg-studio-surface border-white/15 hover:border-white/35 z-10"

@@ -52,10 +52,15 @@ export function buildMediaPublicUrl(relFromRoot: string): string {
   return `/api/media/${segments.join("/")}`;
 }
 
-export function resolveSafeMediaFilePath(
+interface MediaPathResolutionContext {
+  rootDir: string;
+  candidate: string;
+}
+
+function resolveCandidateMediaPath(
   rawRelPath: string,
   customRoot?: string
-): string | null {
+): MediaPathResolutionContext | null {
   if (!rawRelPath || rawRelPath.includes("\0")) return null;
 
   const segments = rawRelPath.split("/").filter((s) => s.length > 0);
@@ -90,16 +95,53 @@ export function resolveSafeMediaFilePath(
     return null;
   }
 
+  return { rootDir, candidate };
+}
+
+function isConfinedPath(realRoot: string, realTarget: string): boolean {
+  const realPrefix = realRoot.endsWith(path.sep)
+    ? realRoot
+    : `${realRoot}${path.sep}`;
+  return realTarget.startsWith(realPrefix);
+}
+
+export function resolveSafeMediaFilePath(
+  rawRelPath: string,
+  customRoot?: string
+): string | null {
+  const ctx = resolveCandidateMediaPath(rawRelPath, customRoot);
+  if (!ctx) return null;
+
   try {
-    const realRoot = fs.realpathSync(rootDir);
-    const realTarget = fs.realpathSync(candidate);
-    const realPrefix = realRoot.endsWith(path.sep) ? realRoot : `${realRoot}${path.sep}`;
-    if (!realTarget.startsWith(realPrefix)) {
+    const realRoot = fs.realpathSync(ctx.rootDir);
+    const realTarget = fs.realpathSync(ctx.candidate);
+    if (!isConfinedPath(realRoot, realTarget)) {
       return null;
     }
     const stat = fs.statSync(realTarget);
-    if (!stat.isFile()) return null;
-    return realTarget;
+    return stat.isFile() ? realTarget : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function resolveSafeMediaFilePathAsync(
+  rawRelPath: string,
+  customRoot?: string
+): Promise<string | null> {
+  const ctx = resolveCandidateMediaPath(rawRelPath, customRoot);
+  if (!ctx) return null;
+
+  try {
+    const [realRoot, realTarget] = await Promise.all([
+      fsp.realpath(ctx.rootDir),
+      fsp.realpath(ctx.candidate),
+    ]);
+    if (!isConfinedPath(realRoot, realTarget)) {
+      return null;
+    }
+    const stat = await fsp.stat(realTarget);
+    return stat.isFile() ? realTarget : null;
   } catch {
     return null;
   }
@@ -163,8 +205,11 @@ export async function listStoredMediaAssets(
   const mediaRoot = getMediaStorageRoot(customRoot);
   const items: BundledAssetEntry[] = [];
 
-  if (fs.existsSync(mediaRoot)) {
+  try {
+    await fsp.access(mediaRoot);
     await scanMediaDirectoryRecursive(mediaRoot, mediaRoot, "", items);
+  } catch {
+    // storage root does not exist yet
   }
 
   items.sort((a, b) =>
@@ -234,7 +279,7 @@ export async function createMediaStreamResponse(
   rawRelPath: string,
   customRoot?: string
 ): Promise<Response> {
-  const safePath = resolveSafeMediaFilePath(rawRelPath, customRoot);
+  const safePath = await resolveSafeMediaFilePathAsync(rawRelPath, customRoot);
   if (!safePath) {
     return new Response("Not Found", {
       status: 404,
@@ -343,15 +388,23 @@ export async function saveUploadedMediaBytes(
   await fsp.mkdir(targetDir, { recursive: true });
 
   const resolvedTarget = path.resolve(targetDir, safeName);
-  const rootPrefix = mediaRoot.endsWith(path.sep)
-    ? mediaRoot
-    : `${mediaRoot}${path.sep}`;
-  if (!resolvedTarget.startsWith(rootPrefix)) {
+  const [realRoot, realTargetDir] = await Promise.all([
+    fsp.realpath(mediaRoot),
+    fsp.realpath(targetDir),
+  ]);
+  const realTarget = path.join(realTargetDir, safeName);
+  if (
+    !isConfinedPath(
+      mediaRoot.endsWith(path.sep) ? mediaRoot : `${mediaRoot}${path.sep}`,
+      resolvedTarget
+    ) ||
+    !isConfinedPath(realRoot, realTarget)
+  ) {
     throw new MediaUploadValidationError("Invalid target path.", 400);
   }
 
-  await fsp.writeFile(resolvedTarget, data);
-  const stat = await fsp.stat(resolvedTarget);
+  await fsp.writeFile(realTarget, data);
+  const stat = await fsp.stat(realTarget);
   const relFromRoot = `${category}/${safeName}`;
 
   return {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useProjectStore } from "@studio/store/project-store";
 import { studioRuntime } from "@studio/studio-runtime";
 
@@ -9,12 +9,14 @@ export default function JsonEditorModal() {
   const [jsonText, setJsonText] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     if (!open) return;
     setErrorMessage(null);
     setCopied(false);
     setJsonText(studioRuntime.getPortableJsonText());
+    window.requestAnimationFrame(() => textareaRef.current?.focus());
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -82,6 +84,7 @@ export default function JsonEditorModal() {
             schema below.
           </p>
           <textarea
+            ref={textareaRef}
             aria-label="Project script JSON"
             spellCheck={false}
             value={jsonText}

@@ -1,14 +1,9 @@
 import { useProjectStore } from "@studio/store/project-store";
 import { studioRuntime } from "@studio/studio-runtime";
-import type { BundledAssetEntry } from "@studio/types";
 import MarkerList from "./MarkerList";
 import SceneInspector from "./SceneInspector";
 
-interface MarkersPanelProps {
-  initialAssets?: BundledAssetEntry[];
-}
-
-export default function MarkersPanel({ initialAssets }: MarkersPanelProps) {
+export default function MarkersPanel() {
   const visible = useProjectStore((s) => s.sidebarTab === "markers");
   const markerCount = useProjectStore((s) => s.script.markers.length);
   const setJsonModalOpen = useProjectStore((s) => s.setJsonModalOpen);
@@ -48,7 +43,7 @@ export default function MarkersPanel({ initialAssets }: MarkersPanelProps) {
       </div>
 
       <MarkerList />
-      <SceneInspector initialAssets={initialAssets} />
+      <SceneInspector />
     </section>
   );
 }

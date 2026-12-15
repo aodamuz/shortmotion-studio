@@ -3,18 +3,13 @@ import {
   useProjectStore,
 } from "@studio/store/project-store";
 import { studioRuntime } from "@studio/studio-runtime";
-import type { BundledAssetEntry } from "@studio/types";
 import BackgroundMediaColorsSection from "./inspector/BackgroundMediaColorsSection";
 import EffectsAudioSection from "./inspector/EffectsAudioSection";
 import TimingCameraSection from "./inspector/TimingCameraSection";
 import TransformRotationSection from "./inspector/TransformRotationSection";
 import TypographySection from "./inspector/TypographySection";
 
-interface SceneInspectorProps {
-  initialAssets?: BundledAssetEntry[];
-}
-
-export default function SceneInspector({ initialAssets }: SceneInspectorProps) {
+export default function SceneInspector() {
   const marker = useProjectStore(selectSelectedMarker);
   const canDelete = useProjectStore((s) => s.script.markers.length > 1);
 
@@ -36,10 +31,7 @@ export default function SceneInspector({ initialAssets }: SceneInspectorProps) {
 
       <TimingCameraSection marker={marker} />
       <TypographySection markerId={marker.id} content={marker.content} />
-      <BackgroundMediaColorsSection
-        content={marker.content}
-        initialAssets={initialAssets}
-      />
+      <BackgroundMediaColorsSection content={marker.content} />
       <EffectsAudioSection content={marker.content} />
       <TransformRotationSection content={marker.content} />
     </div>

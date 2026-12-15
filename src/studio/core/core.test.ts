@@ -16,8 +16,11 @@ import {
   sanitizeScriptForPortableJson,
   sanitizeUploadFileName,
 } from "./assets-catalog";
+import fs from "node:fs";
+import path from "node:path";
 import {
   clamp,
+  clampFinite,
   computeActiveSceneState,
   computeRotatedCoverScale,
   formatTimecode,
@@ -26,26 +29,55 @@ import {
   isColorBright,
   normalizeAngleDeg,
   normalizeAspectRatio,
+  resolveGallerySlotIndex,
 } from "./math";
+import { BG_WORLD_OPTIONS, VALID_BG_WORLD_SET } from "./options";
 import {
   createParticleSeedBank,
   evaluateCameraShakeAtTime,
   evaluateParticlesAtTime,
 } from "./particles";
 import {
+  APPAREL_MEDIA_MANIFEST,
   createDefaultProjectScript,
   resolveBgWorld,
   validateAndNormalizeProjectScript,
 } from "./presets";
 
-test("math utilities handle clamping, colors, and timecode accurately", () => {
+test("math utilities handle clamping, finite clamping, colors, gallery slots, and timecode accurately", () => {
   assert.equal(clamp(-5, 0, 10), 0);
   assert.equal(clamp(15, 0, 10), 10);
+  assert.equal(clampFinite(undefined, 0, 10, 4), 4);
+  assert.equal(clampFinite(Number.NaN, 0, 10, 4), 4);
+  assert.equal(clampFinite(99, 0, 10, 4), 10);
+  assert.equal(clampFinite(-2, 0, 10, 4), 0);
+  assert.equal(clampFinite(7, 0, 10, 4), 7);
+  assert.equal(resolveGallerySlotIndex(0, 4, 1), 0);
+  assert.equal(resolveGallerySlotIndex(1, 4, 1), 0);
+  assert.equal(resolveGallerySlotIndex(3, 3, 0.1), 0);
+  assert.equal(resolveGallerySlotIndex(3, 3, 1.5), 1);
+  assert.equal(resolveGallerySlotIndex(3, 3, 2.9), 2);
   assert.equal(hexToInt("#fff"), 0xffffff);
   assert.equal(hexToInt("#000000"), 0x000000);
   assert.equal(isColorBright("#FFFFFF"), true);
   assert.equal(isColorBright("#09060E"), false);
   assert.equal(formatTimecode(65.234), "01:05.234");
+});
+
+test("options catalog matches valid background worlds and apparel manifest assets exist on disk", () => {
+  assert.equal(VALID_BG_WORLD_SET.size, BG_WORLD_OPTIONS.length);
+  for (const opt of BG_WORLD_OPTIONS) {
+    assert.equal(VALID_BG_WORLD_SET.has(opt.value), true);
+  }
+  assert.ok(APPAREL_MEDIA_MANIFEST.length > 0);
+  for (const item of APPAREL_MEDIA_MANIFEST) {
+    const diskPath = path.resolve(process.cwd(), "storage/media", item.file);
+    assert.equal(
+      fs.existsSync(diskPath),
+      true,
+      `Missing apparel manifest file: ${diskPath}`
+    );
+  }
 });
 
 test("audio analysis produces flat contiguous spectrum buffer and evaluates smoothly", () => {

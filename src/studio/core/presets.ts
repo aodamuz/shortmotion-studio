@@ -5,30 +5,22 @@ import type {
   ProjectScript,
   SceneMarker,
 } from "@studio/types";
-import { clamp, normalizeAngleDeg, normalizeAspectRatio } from "./math";
-
-const VALID_BG_WORLDS: Record<BackgroundWorld, true> = {
-  "sonic-shockwave": true,
-  "acoustic-chamber": true,
-  "hyper-tunnel": true,
-  "aurora-stage": true,
-  "liquid-prism": true,
-  "cyber-matrix": true,
-  "solar-flare": true,
-  "starfield-warp": true,
-  "neon-equalizer": true,
-  "vortex-spiral": true,
-  "plasma-waves": true,
-  "retro-sunset": true,
-  "glitch-grid": true,
-};
+import {
+  clampFinite,
+  normalizeAngleDeg,
+  normalizeAspectRatio,
+} from "./math";
+import { VALID_BG_WORLD_SET } from "./options";
 
 export function resolveBgWorld(
   content: Record<string, unknown> | undefined,
   markerType: string
 ): BackgroundWorld {
   const rawWorld = content?.bgWorld;
-  if (typeof rawWorld === "string" && rawWorld in VALID_BG_WORLDS) {
+  if (
+    typeof rawWorld === "string" &&
+    VALID_BG_WORLD_SET.has(rawWorld as BackgroundWorld)
+  ) {
     return rawWorld as BackgroundWorld;
   }
   const gm = typeof content?.gridMode === "string" ? content.gridMode : "";
@@ -41,17 +33,24 @@ export function resolveBgWorld(
 }
 
 export const APPAREL_MEDIA_MANIFEST: MediaManifestItem[] = [
-  { id: "camiseta-boss-roja", name: "Camiseta BOSS Roja", file: "Camisetas__24__a10edd25.jpeg", category: "tee" },
-  { id: "camiseta-nike-mostaza", name: "Camiseta Nike Mostaza", file: "Camisetas__66__81ebfaa0.jpeg", category: "tee" },
-  { id: "camiseta-fox-arena", name: "Camiseta FOX Arena", file: "Camisetas__69__ff528128.jpeg", category: "tee" },
-  { id: "camiseta-puma-terracota", name: "Camiseta Puma Terracota", file: "Camisetas__81__205482fa.jpeg", category: "tee" },
-  { id: "camiseta-amiri-azul", name: "Camiseta Amiri Azul", file: "Camisetas__106__223505a4.jpeg", category: "tee" },
-  { id: "camiseta-nike-air-negra", name: "Camiseta Air Nike Negra", file: "Camisetas__134__3d78e244.jpeg", category: "tee" },
-  { id: "camiseta-dior-blanca", name: "Camiseta Dior Blanca", file: "Camisetas__144__6eb665c6.jpeg", category: "tee" },
-  { id: "short-nike-verde", name: "Short Nike Verde Oliva", file: "Shorts__1__85b30c3e.jpg", category: "short" },
-  { id: "short-nike-turquesa", name: "Short Nike Turquesa", file: "Shorts__2__f67e732b.jpg", category: "short" },
-  { id: "short-k-azul", name: "Short K Azul Rey", file: "Shorts__3__18938f26.jpg", category: "short" },
-  { id: "short-k-negro", name: "Short K Negro", file: "Shorts__4__8ec9ea53.jpg", category: "short" },
+  {
+    id: "images-camiseta-roja-studio",
+    name: "Camiseta Roja Studio",
+    file: "images/camiseta-roja-studio.jpg",
+    category: "tee",
+  },
+  {
+    id: "images-hoodie-arena-studio",
+    name: "Hoodie Arena Studio",
+    file: "images/hoodie-arena-studio.jpg",
+    category: "tee",
+  },
+  {
+    id: "images-sneaker-terracota-studio",
+    name: "Sneaker Terracota Studio",
+    file: "images/sneaker-terracota-studio.jpg",
+    category: "short",
+  },
 ];
 
 export function createApparelPromoProjectScript(): ProjectScript {
@@ -509,51 +508,40 @@ export function validateAndNormalizeProjectScript(raw: unknown): ProjectScript {
         secondaryColor: String(content.secondaryColor || "#38BDF8"),
         textColor: String(content.textColor || "#FFFFFF"),
         bgWorld: world,
-        bgSpeed: Number.isFinite(Number(content.bgSpeed))
-          ? clamp(Number(content.bgSpeed), 0.2, 3.0)
-          : 1.0,
+        bgSpeed: clampFinite(content.bgSpeed, 0.2, 3.0, 1.0),
         gridMode: String(content.gridMode || "beams"),
         mediaId: String(content.mediaId || ""),
         galleryMediaIds: Array.isArray(content.galleryMediaIds)
           ? content.galleryMediaIds.map(String).filter(Boolean)
           : [],
         bgMediaId: String(content.bgMediaId || ""),
-        bgMediaOpacity: Number.isFinite(Number(content.bgMediaOpacity))
-          ? clamp(Number(content.bgMediaOpacity), 0, 1)
-          : 0.75,
+        bgMediaOpacity: clampFinite(content.bgMediaOpacity, 0, 1, 0.75),
         sceneEffect: String(content.sceneEffect || "none"),
-        sceneEffectIntensity: Number.isFinite(Number(content.sceneEffectIntensity))
-          ? clamp(Number(content.sceneEffectIntensity), 0, 2.0)
-          : 1.0,
+        sceneEffectIntensity: clampFinite(
+          content.sceneEffectIntensity,
+          0,
+          2.0,
+          1.0
+        ),
         particleStyle: String(content.particleStyle || "default"),
-        particleDensity: Number.isFinite(Number(content.particleDensity))
-          ? clamp(Number(content.particleDensity), 0, 2.0)
-          : 1.0,
+        particleDensity: clampFinite(content.particleDensity, 0, 2.0, 1.0),
         ...(content.audioReactivity !== undefined &&
         content.audioReactivity !== null &&
         content.audioReactivity !== "" &&
         Number.isFinite(Number(content.audioReactivity))
-          ? { audioReactivity: clamp(Number(content.audioReactivity), 0, 2.0) }
+          ? {
+              audioReactivity: clampFinite(content.audioReactivity, 0, 2.0, 1.0),
+            }
           : {}),
         bgRotation: normalizeAngleDeg(content.bgRotation, 5),
         headlineRotation: normalizeAngleDeg(content.headlineRotation, 5),
         sublineRotation: normalizeAngleDeg(content.sublineRotation, 5),
         mediaRotation: normalizeAngleDeg(content.mediaRotation, 5),
-        headlineScale: Number.isFinite(Number(content.headlineScale))
-          ? clamp(Number(content.headlineScale), 0.5, 1.8)
-          : 1.0,
-        mediaScale: Number.isFinite(Number(content.mediaScale))
-          ? clamp(Number(content.mediaScale), 0.5, 1.8)
-          : 1.0,
-        headlineOffsetY: Number.isFinite(Number(content.headlineOffsetY))
-          ? clamp(Number(content.headlineOffsetY), -400, 400)
-          : 0,
-        sublineOffsetY: Number.isFinite(Number(content.sublineOffsetY))
-          ? clamp(Number(content.sublineOffsetY), -400, 400)
-          : 0,
-        mediaOffsetY: Number.isFinite(Number(content.mediaOffsetY))
-          ? clamp(Number(content.mediaOffsetY), -400, 400)
-          : 0,
+        headlineScale: clampFinite(content.headlineScale, 0.5, 1.8, 1.0),
+        mediaScale: clampFinite(content.mediaScale, 0.5, 1.8, 1.0),
+        headlineOffsetY: clampFinite(content.headlineOffsetY, -400, 400, 0),
+        sublineOffsetY: clampFinite(content.sublineOffsetY, -400, 400, 0),
+        mediaOffsetY: clampFinite(content.mediaOffsetY, -400, 400, 0),
       },
     };
   });
@@ -573,9 +561,7 @@ export function validateAndNormalizeProjectScript(raw: unknown): ProjectScript {
       : Math.round(maxEnd * 1000) / 1000;
 
   const fps: 30 | 60 = Number(obj.fps) === 60 ? 60 : 30;
-  const reactivity = Number.isFinite(Number(obj.audioReactivity))
-    ? clamp(Number(obj.audioReactivity), 0, 2.0)
-    : 1.0;
+  const reactivity = clampFinite(obj.audioReactivity, 0, 2.0, 1.0);
 
   const palette: ProjectPalette =
     obj.palette && typeof obj.palette === "object"

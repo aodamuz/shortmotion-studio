@@ -1,4 +1,4 @@
-import { memo, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import type { MediaAssetSummary } from "@studio/store/studio-helpers";
 import { studioRuntime } from "@studio/studio-runtime";
 
@@ -13,6 +13,10 @@ export default memo(function MediaAssetCard({ asset }: MediaAssetCardProps) {
     ? `${asset.url}${asset.url.includes("?") ? "&" : "?"}v=${asset.mtimeMs}`
     : asset.url;
   const thumbSrc = asset.objectUrl || cacheBustedUrl;
+
+  useEffect(() => {
+    setImgError(false);
+  }, [thumbSrc]);
 
   return (
     <div className="p-2 rounded-lg bg-studio-card border border-white/10 flex items-center gap-2.5">

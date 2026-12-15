@@ -25,7 +25,9 @@
   --spacing-json-editor: 340px;
 
   --text-2xs: 10px;
+  --text-2xs--line-height: 14px;
   --text-xs-tight: 11px;
+  --text-xs-tight--line-height: 15px;
 
   --radius-px: 1px;
 }
@@ -71,20 +73,6 @@
 }
 
 @layer utilities {
-  .text-2xs {
-    font-size: var(--text-2xs);
-    line-height: 14px;
-  }
-
-  .text-xs-tight {
-    font-size: var(--text-xs-tight);
-    line-height: 15px;
-  }
-
-  .max-h-inspector {
-    max-height: 54%;
-  }
-
   .max-h-modal {
     max-height: 88vh;
   }

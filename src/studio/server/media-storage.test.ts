@@ -9,6 +9,7 @@ import {
   MediaUploadValidationError,
   parseByteRangeHeader,
   resolveSafeMediaFilePath,
+  resolveSafeMediaFilePathAsync,
   saveUploadedMediaBytes,
 } from "./media-storage";
 
@@ -81,6 +82,23 @@ test("media-storage confines paths, saves uploads safely, lists manifests, and s
     );
     assert.ok(
       resolveSafeMediaFilePath("backgrounds/hero-banner-1.png", tempRoot)
+    );
+    assert.ok(
+      await resolveSafeMediaFilePathAsync(
+        "backgrounds/hero-banner-1.png",
+        tempRoot
+      )
+    );
+    assert.equal(
+      await resolveSafeMediaFilePathAsync("../secret-outside.txt", tempRoot),
+      null
+    );
+    assert.equal(
+      await resolveSafeMediaFilePathAsync(
+        "backgrounds/does-not-exist.png",
+        tempRoot
+      ),
+      null
     );
 
     // Full GET response

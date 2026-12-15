@@ -375,6 +375,7 @@ export interface CameraState {
 
 export interface KineticUnit {
   node: PIXI.Container;
+  pulseNode: PIXI.Container;
   isHighlighted: boolean;
 }
 
@@ -415,6 +416,7 @@ export interface SceneRenderInstance {
   container: PIXI.Container;
   portalMask: PIXI.Graphics;
   mediaContainer: PIXI.Container;
+  mediaInner: PIXI.Container;
   mediaSprite: PIXI.Sprite | null;
   mediaCard: PIXI.Container | null;
   mediaBadgeText: PIXI.Text | null;
@@ -448,17 +450,15 @@ export interface BackgroundShaderEngine {
   canvas: HTMLCanvasElement;
   texture: PIXI.Texture;
   render: (params: ShaderRenderParams) => void;
+  resize: (width: number, height: number) => void;
+  dispose: () => void;
 }
 
 declare global {
   interface Window {
-    PIXI?: typeof import("pixi.js");
-    gsap?: typeof import("gsap").default;
-    Mp4Muxer?: typeof import("mp4-muxer");
     WebMWriter?: new (options: { quality: number; frameRate: number }) => {
       addFrame: (canvas: HTMLCanvasElement) => void;
       complete: () => Promise<Blob>;
     };
-    ShortMotionCore?: Record<string, unknown>;
   }
 }

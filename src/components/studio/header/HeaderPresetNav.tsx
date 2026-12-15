@@ -11,7 +11,7 @@ export default function HeaderPresetNav() {
   const setJsonModalOpen = useProjectStore((s) => s.setJsonModalOpen);
 
   return (
-    <nav className="hidden sm:flex items-center gap-4 text-xs font-medium text-slate-400 min-w-0">
+    <nav className="order-3 sm:order-none w-full sm:w-auto flex items-center justify-between sm:justify-start gap-3 sm:gap-4 text-xs font-medium text-slate-400 min-w-0 pt-1 sm:pt-0 border-t border-white/5 sm:border-t-0">
       <button
         type="button"
         title="Load Estilo Diario Promo"

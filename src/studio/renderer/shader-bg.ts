@@ -245,9 +245,12 @@ export function createBackgroundShaderEngine(
   width = 360,
   height = 640
 ): BackgroundShaderEngine {
+  let curW = Math.max(1, Math.round(width));
+  let curH = Math.max(1, Math.round(height));
+
   const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
+  canvas.width = curW;
+  canvas.height = curH;
 
   const gl =
     canvas.getContext("webgl", {
@@ -268,15 +271,29 @@ export function createBackgroundShaderEngine(
     return {
       canvas,
       texture,
+      resize(nextW: number, nextH: number) {
+        const w = Math.max(1, Math.round(nextW));
+        const h = Math.max(1, Math.round(nextH));
+        if (w === curW && h === curH) return;
+        curW = w;
+        curH = h;
+        canvas.width = curW;
+        canvas.height = curH;
+        texture.source.resize(curW, curH);
+        texture.source.update();
+      },
       render(params: ShaderRenderParams) {
         if (!ctx2d) return;
-        const g = ctx2d.createLinearGradient(0, 0, width, height);
+        const g = ctx2d.createLinearGradient(0, 0, curW, curH);
         g.addColorStop(0, params.bgHex);
         g.addColorStop(0.5, params.accentHex);
         g.addColorStop(1, params.secHex);
         ctx2d.fillStyle = g;
-        ctx2d.fillRect(0, 0, width, height);
+        ctx2d.fillRect(0, 0, curW, curH);
         texture.source.update();
+      },
+      dispose() {
+        texture.destroy(false);
       },
     };
   }
@@ -330,19 +347,35 @@ export function createBackgroundShaderEngine(
 
   const texture = PIXI.Texture.from(canvas);
   texture.source.scaleMode = "linear";
-  gl.viewport(0, 0, width, height);
-  gl.uniform2f(locs.res, width, height);
+  gl.viewport(0, 0, curW, curH);
+  gl.uniform2f(locs.res, curW, curH);
 
   let lastWorld = -1;
   let lastBg = "";
   let lastAccent = "";
   let lastSec = "";
   let lastLight = -1;
+  let disposed = false;
 
   return {
     canvas,
     texture,
+    resize(nextW: number, nextH: number) {
+      if (disposed) return;
+      const w = Math.max(1, Math.round(nextW));
+      const h = Math.max(1, Math.round(nextH));
+      if (w === curW && h === curH) return;
+      curW = w;
+      curH = h;
+      canvas.width = curW;
+      canvas.height = curH;
+      gl.viewport(0, 0, curW, curH);
+      gl.uniform2f(locs.res, curW, curH);
+      texture.source.resize(curW, curH);
+      texture.source.update();
+    },
     render(params: ShaderRenderParams) {
+      if (disposed) return;
       gl.uniform1f(locs.time, params.time);
       if (params.worldIndex !== lastWorld) {
         lastWorld = params.worldIndex;
@@ -374,6 +407,15 @@ export function createBackgroundShaderEngine(
       }
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       texture.source.update();
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      gl.deleteBuffer(quadBuf);
+      gl.deleteShader(vs);
+      gl.deleteShader(fs);
+      gl.deleteProgram(program);
+      texture.destroy(false);
     },
   };
 }

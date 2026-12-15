@@ -1,6 +1,12 @@
 import { memo, useEffect, useState } from "react";
+import {
+  HIGHLIGHT_STYLE_OPTIONS,
+  KINETIC_STYLE_OPTIONS,
+  SPLIT_MODE_OPTIONS,
+} from "@studio/core/options";
 import { studioRuntime } from "@studio/studio-runtime";
 import type { SceneContent, SplitMode } from "@studio/types";
+import { InspectorAccordion, InspectorSelect } from "./InspectorControls";
 
 interface TypographySectionProps {
   markerId: string;
@@ -37,13 +43,7 @@ export default memo(function TypographySection({
   };
 
   return (
-    <details open className="group">
-      <summary className="px-3 py-2 font-semibold text-slate-200 cursor-pointer select-none flex items-center justify-between hover:bg-white/5">
-        <span>2. Text &amp; Typography</span>
-        <span className="text-slate-500 text-2xs group-open:rotate-180 transition-transform">
-          ▾
-        </span>
-      </summary>
+    <InspectorAccordion title="2. Text & Typography" defaultOpen>
       <div className="px-3 pb-3 pt-1 grid grid-cols-2 gap-2">
         <label className="flex flex-col gap-1 col-span-2">
           <span className="text-slate-400">
@@ -77,64 +77,40 @@ export default memo(function TypographySection({
           />
         </label>
 
-        <label className="flex flex-col gap-1">
-          <span className="text-slate-400">Text Effect</span>
-          <select
-            value={content.kineticStyle || "slam"}
-            onChange={(e) =>
-              studioRuntime.updateSelectedMarker({
-                content: { kineticStyle: e.target.value },
-              })
-            }
-            className="bg-studio-surface border border-white/10 rounded px-2 py-1.5 text-slate-100 focus:outline-none focus:border-studio-accent"
-          >
-            <option value="slam">Impact Slam</option>
-            <option value="mask-reveal">Mask Reveal</option>
-            <option value="elastic-pop">Elastic Pop</option>
-            <option value="glitch-snap">Glitch Snap</option>
-            <option value="drop-bounce">Drop Bounce</option>
-            <option value="fade-up">Fade Up</option>
-            <option value="scale-fade">Scale Fade</option>
-            <option value="blur-in">Focus Pull In</option>
-            <option value="wave-rise">Wave Rise</option>
-            <option value="type-slide">Type Slide</option>
-          </select>
-        </label>
+        <InspectorSelect
+          label="Text Effect"
+          value={content.kineticStyle || "slam"}
+          options={KINETIC_STYLE_OPTIONS}
+          onChange={(val) =>
+            studioRuntime.updateSelectedMarker({
+              content: { kineticStyle: val },
+            })
+          }
+        />
 
-        <label className="flex flex-col gap-1">
-          <span className="text-slate-400">Text Split</span>
-          <select
-            value={content.splitMode || "words"}
-            onChange={(e) =>
-              studioRuntime.updateSelectedMarker({
-                content: { splitMode: e.target.value as SplitMode },
-              })
-            }
-            className="bg-studio-surface border border-white/10 rounded px-2 py-1.5 text-slate-100 focus:outline-none focus:border-studio-accent"
-          >
-            <option value="words">By Words</option>
-            <option value="chars">By Characters</option>
-          </select>
-        </label>
+        <InspectorSelect
+          label="Text Split"
+          value={content.splitMode || "words"}
+          options={SPLIT_MODE_OPTIONS}
+          onChange={(val) =>
+            studioRuntime.updateSelectedMarker({
+              content: { splitMode: val as SplitMode },
+            })
+          }
+        />
 
-        <label className="flex flex-col gap-1 col-span-2">
-          <span className="text-slate-400">Highlight Style</span>
-          <select
-            value={content.highlightStyle || "pill"}
-            onChange={(e) =>
-              studioRuntime.updateSelectedMarker({
-                content: { highlightStyle: e.target.value },
-              })
-            }
-            className="bg-studio-surface border border-white/10 rounded px-2 py-1.5 text-slate-100 focus:outline-none focus:border-studio-accent"
-          >
-            <option value="pill">Glow Pill</option>
-            <option value="solid">Solid Badge</option>
-            <option value="underline">Underline Bar</option>
-            <option value="plain">Accent Text Only</option>
-          </select>
-        </label>
+        <InspectorSelect
+          label="Highlight Style"
+          value={content.highlightStyle || "pill"}
+          options={HIGHLIGHT_STYLE_OPTIONS}
+          colSpan2
+          onChange={(val) =>
+            studioRuntime.updateSelectedMarker({
+              content: { highlightStyle: val },
+            })
+          }
+        />
       </div>
-    </details>
+    </InspectorAccordion>
   );
 });

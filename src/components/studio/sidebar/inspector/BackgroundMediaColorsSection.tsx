@@ -1,85 +1,73 @@
 import { memo, useMemo } from "react";
-import { clamp } from "@studio/core/math";
-import { useProjectStore } from "@studio/store/project-store";
-import {
-  bundledEntriesToSummaries,
-  PROCEDURAL_CORE_SUMMARY,
-} from "@studio/store/studio-helpers";
+import { clampFinite } from "@studio/core/math";
+import { BG_WORLD_OPTIONS } from "@studio/core/options";
 import { studioRuntime } from "@studio/studio-runtime";
-import type {
-  BackgroundWorld,
-  BundledAssetEntry,
-  SceneContent,
-} from "@studio/types";
+import type { BackgroundWorld, SceneContent } from "@studio/types";
+import { useStudioAssets } from "../useStudioAssets";
+import {
+  InspectorAccordion,
+  InspectorColorInput,
+  InspectorSelect,
+} from "./InspectorControls";
 import RangeField from "./RangeField";
 
 interface BackgroundMediaColorsSectionProps {
   content: SceneContent;
-  initialAssets?: BundledAssetEntry[];
 }
 
 export default memo(function BackgroundMediaColorsSection({
   content,
-  initialAssets,
 }: BackgroundMediaColorsSectionProps) {
-  const storeAssets = useProjectStore((s) => s.assets);
-  const assetsHydrated = useProjectStore((s) => s.assetsHydrated);
+  const assets = useStudioAssets();
 
-  const assets = useMemo(() => {
-    if (!assetsHydrated && initialAssets && initialAssets.length > 0) {
-      return [PROCEDURAL_CORE_SUMMARY, ...bundledEntriesToSummaries(initialAssets)];
-    }
-    return storeAssets;
-  }, [assetsHydrated, initialAssets, storeAssets]);
+  const bgSpeed = clampFinite(content.bgSpeed, 0.2, 3, 1);
+  const bgMediaOpacity = clampFinite(content.bgMediaOpacity, 0, 1, 0.75);
 
-  const bgSpeed = Number.isFinite(content.bgSpeed)
-    ? clamp(Number(content.bgSpeed), 0.2, 3)
-    : 1;
-  const bgMediaOpacity =
-    typeof content.bgMediaOpacity === "number"
-      ? clamp(content.bgMediaOpacity, 0, 1)
-      : 0.75;
+  const cardOptions = useMemo(
+    () => [
+      { value: "", label: "None / Procedural Graphic" },
+      ...assets
+        .filter((a) => a.kind !== "audio")
+        .map((a) => ({
+          value: a.id,
+          label: `${a.category.toUpperCase()}: ${a.name}`,
+        })),
+    ],
+    [assets]
+  );
 
-  const cardAssets = assets.filter((a) => a.kind !== "audio");
-  const bgAssets = assets.filter(
-    (a) => a.kind === "image" || a.kind === "video"
+  const bgMediaOptions = useMemo(
+    () => [
+      { value: "", label: "None (Shader / Color Only)" },
+      ...assets
+        .filter((a) => a.kind === "image" || a.kind === "video")
+        .map((a) => ({
+          value: a.id,
+          label: `${
+            a.kind === "video"
+              ? "VIDEO"
+              : a.category === "backgrounds"
+                ? "BG"
+                : "IMG"
+          }: ${a.name}`,
+        })),
+    ],
+    [assets]
   );
 
   return (
-    <details open className="group">
-      <summary className="px-3 py-2 font-semibold text-slate-200 cursor-pointer select-none flex items-center justify-between hover:bg-white/5">
-        <span>3. Background, Media &amp; Colors</span>
-        <span className="text-slate-500 text-2xs group-open:rotate-180 transition-transform">
-          ▾
-        </span>
-      </summary>
+    <InspectorAccordion title="3. Background, Media & Colors" defaultOpen>
       <div className="px-3 pb-3 pt-1 grid grid-cols-2 gap-2">
-        <label className="flex flex-col gap-1">
-          <span className="text-slate-400">Background World</span>
-          <select
-            value={content.bgWorld || "sonic-shockwave"}
-            onChange={(e) =>
-              studioRuntime.updateSelectedMarker({
-                content: { bgWorld: e.target.value as BackgroundWorld },
-              })
-            }
-            className="bg-studio-surface border border-white/10 rounded px-2 py-1.5 text-slate-100 focus:outline-none focus:border-studio-accent"
-          >
-            <option value="sonic-shockwave">Sonic Shockwave</option>
-            <option value="acoustic-chamber">Acoustic Chamber</option>
-            <option value="hyper-tunnel">Hyper-Tunnel 3D</option>
-            <option value="aurora-stage">Aurora Stage</option>
-            <option value="liquid-prism">Liquid Prism</option>
-            <option value="cyber-matrix">Cyber Matrix</option>
-            <option value="solar-flare">Solar Flare</option>
-            <option value="starfield-warp">Starfield Warp</option>
-            <option value="neon-equalizer">Neon Equalizer</option>
-            <option value="vortex-spiral">Vortex Spiral</option>
-            <option value="plasma-waves">Plasma Waves</option>
-            <option value="retro-sunset">Retro Sunset</option>
-            <option value="glitch-grid">Glitch Grid</option>
-          </select>
-        </label>
+        <InspectorSelect
+          label="Background World"
+          value={content.bgWorld || "sonic-shockwave"}
+          options={BG_WORLD_OPTIONS}
+          onChange={(val) =>
+            studioRuntime.updateSelectedMarker({
+              content: { bgWorld: val as BackgroundWorld },
+            })
+          }
+        />
 
         <RangeField
           label="Shader Speed"
@@ -95,93 +83,56 @@ export default memo(function BackgroundMediaColorsSection({
         />
 
         <div className="col-span-2 grid grid-cols-3 gap-2">
-          <label className="flex flex-col gap-1">
-            <span className="text-slate-400">Base Bg</span>
-            <input
-              type="color"
-              value={content.bgColor || "#09060E"}
-              onChange={(e) =>
-                studioRuntime.updateSelectedMarker({
-                  content: { bgColor: e.target.value },
-                })
-              }
-              className="h-8 w-full bg-studio-surface border border-white/10 rounded p-0.5 cursor-pointer"
-            />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-slate-400">Accent</span>
-            <input
-              type="color"
-              value={content.accentColor || "#FF4D2E"}
-              onChange={(e) =>
-                studioRuntime.updateSelectedMarker({
-                  content: { accentColor: e.target.value },
-                })
-              }
-              className="h-8 w-full bg-studio-surface border border-white/10 rounded p-0.5 cursor-pointer"
-            />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-slate-400">Secondary</span>
-            <input
-              type="color"
-              value={content.secondaryColor || "#38BDF8"}
-              onChange={(e) =>
-                studioRuntime.updateSelectedMarker({
-                  content: { secondaryColor: e.target.value },
-                })
-              }
-              className="h-8 w-full bg-studio-surface border border-white/10 rounded p-0.5 cursor-pointer"
-            />
-          </label>
+          <InspectorColorInput
+            label="Base Bg"
+            value={content.bgColor || "#09060E"}
+            onChange={(val) =>
+              studioRuntime.updateSelectedMarker({ content: { bgColor: val } })
+            }
+          />
+          <InspectorColorInput
+            label="Accent"
+            value={content.accentColor || "#FF4D2E"}
+            onChange={(val) =>
+              studioRuntime.updateSelectedMarker({
+                content: { accentColor: val },
+              })
+            }
+          />
+          <InspectorColorInput
+            label="Secondary"
+            value={content.secondaryColor || "#38BDF8"}
+            onChange={(val) =>
+              studioRuntime.updateSelectedMarker({
+                content: { secondaryColor: val },
+              })
+            }
+          />
         </div>
 
-        <label className="flex flex-col gap-1 col-span-2">
-          <span className="text-slate-400">Card Media Asset</span>
-          <select
-            value={content.mediaId || ""}
-            onChange={(e) =>
-              studioRuntime.updateSelectedMarker({
-                content: { mediaId: e.target.value },
-              })
-            }
-            className="bg-studio-surface border border-white/10 rounded px-2 py-1.5 text-slate-100 focus:outline-none focus:border-studio-accent"
-          >
-            <option value="">None / Procedural Graphic</option>
-            {cardAssets.map((asset) => (
-              <option key={asset.id} value={asset.id}>
-                {asset.category.toUpperCase()}: {asset.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        <InspectorSelect
+          label="Card Media Asset"
+          value={content.mediaId || ""}
+          options={cardOptions}
+          colSpan2
+          onChange={(val) =>
+            studioRuntime.updateSelectedMarker({
+              content: { mediaId: val },
+            })
+          }
+        />
 
-        <label className="flex flex-col gap-1 col-span-2">
-          <span className="text-slate-400">
-            Background Media (Loop Video / Image)
-          </span>
-          <select
-            value={content.bgMediaId || ""}
-            onChange={(e) =>
-              studioRuntime.updateSelectedMarker({
-                content: { bgMediaId: e.target.value },
-              })
-            }
-            className="bg-studio-surface border border-white/10 rounded px-2 py-1.5 text-slate-100 focus:outline-none focus:border-studio-accent"
-          >
-            <option value="">None (Shader / Color Only)</option>
-            {bgAssets.map((asset) => (
-              <option key={asset.id} value={asset.id}>
-                {asset.kind === "video"
-                  ? "VIDEO"
-                  : asset.category === "backgrounds"
-                    ? "BG"
-                    : "IMG"}
-                : {asset.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        <InspectorSelect
+          label="Background Media (Loop Video / Image)"
+          value={content.bgMediaId || ""}
+          options={bgMediaOptions}
+          colSpan2
+          onChange={(val) =>
+            studioRuntime.updateSelectedMarker({
+              content: { bgMediaId: val },
+            })
+          }
+        />
 
         <RangeField
           label="Background Media Opacity"
@@ -198,6 +149,6 @@ export default memo(function BackgroundMediaColorsSection({
           }
         />
       </div>
-    </details>
+    </InspectorAccordion>
   );
 });

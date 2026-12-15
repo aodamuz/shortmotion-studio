@@ -1,6 +1,6 @@
-import { memo } from "react";
+import { memo, useEffect } from "react";
 import { usePlaybackStore } from "@studio/store/playback-store";
-import { useProjectStore } from "@studio/store/project-store";
+import { projectStore, useProjectStore } from "@studio/store/project-store";
 import { formatTimecodeRange } from "@studio/store/studio-helpers";
 import { studioRuntime } from "@studio/studio-runtime";
 
@@ -20,12 +20,50 @@ const TimecodeDisplay = memo(function TimecodeDisplay() {
   );
 });
 
+function isInteractiveElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  return Boolean(
+    target.closest(
+      "input, textarea, select, button, a, summary, [role='button'], [role='menuitem'], [role='dialog']"
+    )
+  );
+}
+
 export default function TransportBar() {
   const isPlaying = usePlaybackStore((s) => s.isPlaying);
   const loopEnabled = usePlaybackStore((s) => s.loopEnabled);
 
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const { jsonModalOpen, exportProgress } = projectStore.getState();
+      if (jsonModalOpen || exportProgress.open) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (isInteractiveElement(e.target)) return;
+
+      if (e.code === "Space") {
+        e.preventDefault();
+        studioRuntime.togglePlay();
+      } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        e.preventDefault();
+        const step = e.shiftKey ? 1 : 0.25;
+        const delta = e.key === "ArrowRight" ? step : -step;
+        const nextTime = playbackStore.getState().currentTime + delta;
+        if (playbackStore.getState().isPlaying) {
+          studioRuntime.pause();
+        }
+        studioRuntime.renderAtTime(nextTime);
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, []);
+
   return (
-    <div className="mt-3 px-4 py-2 rounded-lg bg-studio-panel border border-white/10 flex items-center gap-4 shrink-0">
+    <div className="mt-2 sm:mt-3 px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-lg bg-studio-panel border border-white/10 flex items-center justify-center flex-wrap sm:flex-nowrap gap-2 sm:gap-4 shrink-0 max-w-full">
       <button
         type="button"
         aria-label="Jump to start"
