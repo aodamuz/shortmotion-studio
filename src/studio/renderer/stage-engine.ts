@@ -1,10 +1,10 @@
 import * as PIXI from "pixi.js";
 import gsap from "gsap";
-import { CustomEase } from "gsap/CustomEase";
-import { CustomWiggle } from "gsap/CustomWiggle";
-import { EasePack, ExpoScaleEase } from "gsap/EasePack";
+import { ExpoScaleEase } from "gsap/EasePack";
 import {
   computeActiveSceneState,
+  computeRotatedCoverScale,
+  getStageDimensions,
   hexToInt,
   intColorToVec3,
   isColorBright,
@@ -22,11 +22,14 @@ import type {
   EffectiveAudioSample,
   ParticleSeedBank,
   ProjectScript,
+  SceneMarker,
   SceneRenderInstance,
+  SceneThemeCache,
 } from "../types";
 import {
   type MarkerThemeColors,
   renderDeterministicParticles,
+  renderSceneEffectOverlay,
   renderVectorBackground,
 } from "./scene-effects";
 import { createBackgroundShaderEngine, WORLD_TO_INDEX } from "./shader-bg";
@@ -36,29 +39,57 @@ let pluginsRegistered = false;
 
 export function registerGsapPlugins(): void {
   if (pluginsRegistered) return;
-  gsap.registerPlugin(CustomEase, CustomWiggle, EasePack, ExpoScaleEase);
-  try {
-    CustomWiggle.create("impactWiggle", { wiggles: 9, type: "easeOut" });
-  } catch {
-    // Fallback handled deterministically
-  }
+  gsap.registerPlugin(ExpoScaleEase);
   pluginsRegistered = true;
+}
+
+function buildSceneTheme(marker: SceneMarker): SceneThemeCache {
+  const bgHex = marker.content.bgColor || "#09060E";
+  const accentHex = marker.content.accentColor || "#FF4D2E";
+  const secHex = marker.content.secondaryColor || "#38BDF8";
+  const bgCol = hexToInt(bgHex);
+  const accentCol = hexToInt(accentHex);
+  const secCol = hexToInt(secHex);
+  return {
+    bgCol,
+    accentCol,
+    secCol,
+    bgVec: intColorToVec3(bgCol),
+    accentVec: intColorToVec3(accentCol),
+    secVec: intColorToVec3(secCol),
+    bgHex,
+    accentHex,
+    secHex,
+    isLight: marker.type === "portal-climax" && isColorBright(bgCol),
+    worldIndex:
+      WORLD_TO_INDEX[marker.content.bgWorld] ??
+      WORLD_TO_INDEX["sonic-shockwave"],
+  };
 }
 
 export class StageEngine {
   public app: PIXI.Application | null = null;
   public sceneInstances: SceneRenderInstance[] = [];
 
+  private bgLayerContainer: PIXI.Container | null = null;
   private bgShaderEngine: BackgroundShaderEngine | null = null;
+  private bgShaderSprite: PIXI.Sprite | null = null;
+  private bgMediaSprite: PIXI.Sprite | null = null;
+  private bgMediaScrim: PIXI.Graphics | null = null;
+  private activeBgMediaId = "";
   private bgGraphics: PIXI.Graphics | null = null;
   private bgAdditiveGraphics: PIXI.Graphics | null = null;
   private cameraContainer: PIXI.Container | null = null;
   private scenesLayer: PIXI.Container | null = null;
   private particleGraphics: PIXI.Graphics | null = null;
+  private effectOverlayGraphics: PIXI.Graphics | null = null;
   private portalOverlayGraphics: PIXI.Graphics | null = null;
   private sharedBlurFilter: PIXI.BlurFilter | null = null;
+  private hadPortalFlash = false;
   private particleBank: ParticleSeedBank = { ambient: [], bursts: [] };
   private masterTimeline: gsap.core.Timeline = gsap.timeline({ paused: true });
+  private stageWidth = 1080;
+  private stageHeight = 1920;
 
   private readonly camState: CameraState = {
     x: 540,
@@ -91,18 +122,36 @@ export class StageEngine {
     viewportEl.appendChild(this.app.canvas);
     const rootStage = this.app.stage;
 
+    this.bgLayerContainer = new PIXI.Container();
+    this.bgLayerContainer.pivot.set(540, 960);
+    this.bgLayerContainer.position.set(540, 960);
+    rootStage.addChild(this.bgLayerContainer);
+
     this.bgShaderEngine = createBackgroundShaderEngine(360, 640);
-    const bgShaderSprite = new PIXI.Sprite(this.bgShaderEngine.texture);
-    bgShaderSprite.width = 1080;
-    bgShaderSprite.height = 1920;
-    rootStage.addChild(bgShaderSprite);
+    this.bgShaderSprite = new PIXI.Sprite(this.bgShaderEngine.texture);
+    this.bgShaderSprite.anchor.set(0.5);
+    this.bgShaderSprite.position.set(540, 960);
+    this.bgShaderSprite.width = 1080;
+    this.bgShaderSprite.height = 1920;
+    this.bgLayerContainer.addChild(this.bgShaderSprite);
+
+    this.bgMediaSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
+    this.bgMediaSprite.anchor.set(0.5);
+    this.bgMediaSprite.position.set(540, 960);
+    this.bgMediaSprite.visible = false;
+    this.bgLayerContainer.addChild(this.bgMediaSprite);
+
+    this.bgMediaScrim = new PIXI.Graphics();
+    this.bgMediaScrim.rect(0, 0, 1080, 1920).fill({ color: 0x05070d, alpha: 0.36 });
+    this.bgMediaScrim.visible = false;
+    rootStage.addChild(this.bgMediaScrim);
 
     this.bgGraphics = new PIXI.Graphics();
-    rootStage.addChild(this.bgGraphics);
+    this.bgLayerContainer.addChild(this.bgGraphics);
 
     this.bgAdditiveGraphics = new PIXI.Graphics();
     this.bgAdditiveGraphics.blendMode = "add";
-    rootStage.addChild(this.bgAdditiveGraphics);
+    this.bgLayerContainer.addChild(this.bgAdditiveGraphics);
 
     this.cameraContainer = new PIXI.Container();
     this.cameraContainer.pivot.set(540, 960);
@@ -116,6 +165,9 @@ export class StageEngine {
     this.particleGraphics.blendMode = "add";
     rootStage.addChild(this.particleGraphics);
 
+    this.effectOverlayGraphics = new PIXI.Graphics();
+    rootStage.addChild(this.effectOverlayGraphics);
+
     this.portalOverlayGraphics = new PIXI.Graphics();
     rootStage.addChild(this.portalOverlayGraphics);
   }
@@ -124,21 +176,66 @@ export class StageEngine {
     return this.app?.canvas ?? null;
   }
 
+  private syncStageDimensions(script: ProjectScript): void {
+    if (!this.app) return;
+    const dims = getStageDimensions(script.aspectRatio);
+    if (dims.width === this.stageWidth && dims.height === this.stageHeight) {
+      return;
+    }
+    this.stageWidth = dims.width;
+    this.stageHeight = dims.height;
+    this.app.renderer.resize(dims.width, dims.height);
+
+    if (this.bgLayerContainer) {
+      this.bgLayerContainer.pivot.set(dims.cx, dims.cy);
+      this.bgLayerContainer.position.set(dims.cx, dims.cy);
+    }
+    if (this.bgShaderSprite) {
+      this.bgShaderSprite.position.set(dims.cx, dims.cy);
+      const texW = this.bgShaderSprite.texture.width || 360;
+      const texH = this.bgShaderSprite.texture.height || 640;
+      const shaderCover = Math.max(dims.width / texW, dims.height / texH);
+      this.bgShaderSprite.scale.set(shaderCover);
+    }
+    if (this.bgMediaSprite) {
+      this.bgMediaSprite.position.set(dims.cx, dims.cy);
+      this.activeBgMediaId = "";
+    }
+    if (this.bgMediaScrim) {
+      this.bgMediaScrim.clear();
+      this.bgMediaScrim
+        .rect(0, 0, dims.width, dims.height)
+        .fill({ color: 0x05070d, alpha: 0.36 });
+    }
+    if (this.cameraContainer) {
+      this.cameraContainer.pivot.set(dims.cx, dims.cy);
+      this.cameraContainer.position.set(dims.cx, dims.cy);
+    }
+  }
+
   public rebuild(script: ProjectScript): void {
     if (!this.app || !this.scenesLayer) return;
+    this.syncStageDimensions(script);
+
+    const W = this.stageWidth;
+    const H = this.stageHeight;
+    const CX = W * 0.5;
+    const CY = H * 0.5;
+    const isWide = W > H;
 
     while (this.scenesLayer.children.length > 0) {
       const child = this.scenesLayer.removeChildAt(0);
       child.destroy({ children: true });
     }
     this.sceneInstances = [];
-    this.particleBank = createParticleSeedBank(script.markers, 110, 42);
+    this.activeBgMediaId = "";
+    this.particleBank = createParticleSeedBank(script.markers, 110, 42, W, H);
 
     this.masterTimeline.kill();
     this.masterTimeline = gsap.timeline({ paused: true });
 
-    this.camState.x = 540;
-    this.camState.y = 960;
+    this.camState.x = CX;
+    this.camState.y = CY;
     this.camState.scale = 1;
     this.camState.rotation = 0;
     this.camState.shakeAmp = 0;
@@ -148,8 +245,8 @@ export class StageEngine {
     this.masterTimeline.set(
       this.camState,
       {
-        x: 540,
-        y: 960,
+        x: CX,
+        y: CY,
         scale: 1,
         rotation: 0,
         shakeAmp: 0,
@@ -163,8 +260,8 @@ export class StageEngine {
 
     script.markers.forEach((marker, idx) => {
       const sceneContainer = new PIXI.Container();
-      sceneContainer.pivot.set(540, 960);
-      sceneContainer.position.set(540, 960);
+      sceneContainer.pivot.set(CX, CY);
+      sceneContainer.position.set(CX, CY);
       sceneContainer.visible = idx === 0;
       sceneContainer.alpha = idx === 0 ? 1 : 0;
 
@@ -174,10 +271,17 @@ export class StageEngine {
       this.scenesLayer!.addChild(portalMask);
 
       const mediaContainer = new PIXI.Container();
-      mediaContainer.position.set(
-        540,
-        marker.type === "cta-closer" ? 1310 : 955
-      );
+      if (isWide) {
+        mediaContainer.position.set(
+          marker.type === "cta-closer" ? W * 0.72 : W * 0.71,
+          CY
+        );
+      } else {
+        mediaContainer.position.set(
+          CX,
+          marker.type === "cta-closer" ? 1310 : 955
+        );
+      }
 
       let mediaSprite: PIXI.Sprite | null = null;
       let mediaShadow: PIXI.Graphics | null = null;
@@ -210,7 +314,7 @@ export class StageEngine {
         const accentInt = hexToInt(marker.content.accentColor || "#38BDF8");
         const secInt = hexToInt(marker.content.secondaryColor || "#F59E0B");
         const isCta = marker.type === "cta-closer";
-        const haloRad = isCta ? 275 : 340;
+        const haloRad = isWide ? (isCta ? 235 : 275) : isCta ? 275 : 340;
 
         mediaHalo = new PIXI.Graphics();
         mediaHalo
@@ -251,8 +355,8 @@ export class StageEngine {
           mediaSprite.scale.set(mediaBaseScale);
           mediaContainer.addChild(mediaSprite);
         } else {
-          const cardW = isCta ? 440 : 550;
-          const cardH = isCta ? 585 : 730;
+          const cardW = isWide ? (isCta ? 400 : 480) : isCta ? 440 : 550;
+          const cardH = isWide ? (isCta ? 520 : 620) : isCta ? 585 : 730;
           const cardRadius = 38;
           cardSpec = { width: cardW, height: cardH, pad: 10, galleryIds };
 
@@ -335,28 +439,44 @@ export class StageEngine {
       sceneContainer.addChild(mediaContainer);
 
       const headlineObj = createKineticHeadline(marker);
-      if (mediaSprite && marker.type === "product-showcase") {
-        headlineObj.container.position.set(540, 290);
-      } else if (marker.type === "cta-closer") {
-        headlineObj.container.position.set(540, mediaSprite ? 320 : 560);
+      const sublineObj = createSublineGroup(marker);
+
+      if (isWide) {
+        if (mediaSprite && (marker.type === "product-showcase" || marker.type === "cta-closer")) {
+          headlineObj.container.position.set(W * 0.31, CY - 120);
+          sublineObj.container.position.set(W * 0.31, CY + 190);
+        } else {
+          headlineObj.container.position.set(CX, CY - 95);
+          sublineObj.container.position.set(CX, CY + 235);
+        }
       } else {
-        headlineObj.container.position.set(540, 840);
+        if (mediaSprite && marker.type === "product-showcase") {
+          headlineObj.container.position.set(CX, 290);
+        } else if (marker.type === "cta-closer") {
+          headlineObj.container.position.set(CX, mediaSprite ? 320 : 560);
+        } else {
+          headlineObj.container.position.set(CX, 840);
+        }
+
+        if (marker.type === "product-showcase") {
+          sublineObj.container.position.set(CX, 1480);
+        } else if (marker.type === "cta-closer") {
+          sublineObj.container.position.set(CX, mediaSprite ? 635 : 880);
+        } else {
+          sublineObj.container.position.set(CX, 1320);
+        }
       }
       sceneContainer.addChild(headlineObj.container);
-
-      const sublineObj = createSublineGroup(marker);
-      if (marker.type === "product-showcase") {
-        sublineObj.container.position.set(540, 1480);
-      } else if (marker.type === "cta-closer") {
-        sublineObj.container.position.set(540, mediaSprite ? 635 : 880);
-      } else {
-        sublineObj.container.position.set(540, 1320);
-      }
       sceneContainer.addChild(sublineObj.container);
 
+      const loadedGalleryIds = galleryIds.filter((gid) =>
+        Boolean(this.mediaManager.get(gid)?.texture)
+      );
+      const initialBadgeText = mediaBadgeText?.text ?? "";
       const prevRecord = idx > 0 ? this.sceneInstances[idx - 1] : null;
       this.sceneInstances.push({
         marker,
+        theme: buildSceneTheme(marker),
         container: sceneContainer,
         portalMask,
         mediaContainer,
@@ -364,7 +484,9 @@ export class StageEngine {
         mediaCard,
         mediaBadgeText,
         cardSpec,
+        loadedGalleryIds,
         activeGalleryId: initialMediaId || "",
+        lastBadgeText: initialBadgeText,
         mediaBaseScale,
         mediaHalo,
         headlineObj,
@@ -377,13 +499,11 @@ export class StageEngine {
       if (idx > 0) {
         tl.set(
           sceneContainer,
-          { visible: false, alpha: 0, x: 540, y: 960, scale: 1, rotation: 0 },
+          { visible: false, alpha: 0, x: CX, y: CY, scale: 1, rotation: 0 },
           0
         );
         tl.set(sceneContainer.scale, { x: 1, y: 1 }, 0);
-      }
 
-      if (idx > 0) {
         const trans = marker.transition;
         if (trans === "portal-x1000" && prevRecord) {
           const portalDur = Math.min(0.75, dur * 0.35);
@@ -391,12 +511,8 @@ export class StageEngine {
           const portalProxy = { u: 0 };
 
           tl.set(sceneContainer, { visible: true, alpha: 1 }, portalStart);
-          const expoOutEase = ExpoScaleEase
-            ? ExpoScaleEase.config(1, 1000)
-            : "expo.in";
-          const expoInEase = ExpoScaleEase
-            ? ExpoScaleEase.config(0.012, 1)
-            : "expo.out";
+          const expoOutEase = ExpoScaleEase.config(1, 1000);
+          const expoInEase = ExpoScaleEase.config(0.012, 1);
 
           tl.fromTo(
             prevRecord.container.scale,
@@ -449,10 +565,13 @@ export class StageEngine {
               immediateRender: false,
               onUpdate: () => {
                 if (portalProxy.u > 0.01 && portalProxy.u < 0.98) {
-                  const rad = Math.max(24, 1350 * portalProxy.u ** 1.1);
+                  const rad = Math.max(
+                    24,
+                    Math.hypot(CX, CY) * 1.25 * portalProxy.u ** 1.1
+                  );
                   portalMask.clear();
                   portalMask
-                    .circle(540, 960, rad)
+                    .circle(CX, CY, rad)
                     .fill({ color: 0xffffff, alpha: 1 });
                   portalMask.visible = true;
                   sceneContainer.mask = portalMask;
@@ -514,9 +633,9 @@ export class StageEngine {
           tl.set(sceneContainer, { visible: true, alpha: 1 }, st);
           tl.fromTo(
             prevRecord.container,
-            { x: 540 },
+            { x: CX },
             {
-              x: -580,
+              x: -CX - 40,
               duration: 0.28,
               ease: "power3.in",
               immediateRender: false,
@@ -526,14 +645,111 @@ export class StageEngine {
           tl.set(prevRecord.container, { visible: false }, st + 0.02);
           tl.fromTo(
             sceneContainer,
-            { x: 1660 },
+            { x: W + CX + 40 },
             {
-              x: 540,
+              x: CX,
               duration: 0.42,
               ease: "expo.out",
               immediateRender: false,
             },
             st
+          );
+        } else if (trans === "flash-cut" && prevRecord) {
+          tl.set(prevRecord.container, { visible: false, alpha: 0 }, st);
+          tl.set(sceneContainer, { visible: true, alpha: 1 }, st);
+          tl.fromTo(
+            this.camState,
+            { flashAlpha: 0 },
+            {
+              flashAlpha: 0.42,
+              duration: 0.14,
+              yoyo: true,
+              repeat: 1,
+              ease: "power2.out",
+              immediateRender: false,
+            },
+            Math.max(0, st - 0.12)
+          );
+        } else if (trans === "spin-zoom" && prevRecord) {
+          tl.set(sceneContainer, { visible: true, alpha: 1 }, st);
+          tl.fromTo(
+            prevRecord.container,
+            { rotation: 0, alpha: 1 },
+            {
+              rotation: 0.35,
+              alpha: 0,
+              duration: 0.24,
+              ease: "power2.in",
+              immediateRender: false,
+            },
+            Math.max(0, st - 0.22)
+          );
+          tl.fromTo(
+            prevRecord.container.scale,
+            { x: 1, y: 1 },
+            {
+              x: 1.8,
+              y: 1.8,
+              duration: 0.24,
+              ease: "power2.in",
+              immediateRender: false,
+            },
+            Math.max(0, st - 0.22)
+          );
+          tl.set(prevRecord.container, { visible: false }, st + 0.02);
+          tl.fromTo(
+            sceneContainer,
+            { rotation: -0.28 },
+            {
+              rotation: 0,
+              duration: 0.42,
+              ease: "expo.out",
+              immediateRender: false,
+            },
+            st
+          );
+          tl.fromTo(
+            sceneContainer.scale,
+            { x: 0.45, y: 0.45 },
+            {
+              x: 1,
+              y: 1,
+              duration: 0.42,
+              ease: "expo.out",
+              immediateRender: false,
+            },
+            st
+          );
+        } else if (trans === "iris-reveal" && prevRecord) {
+          const irisProxy = { u: 0 };
+          const irisStart = Math.max(0, st - 0.16);
+          const irisDur = Math.min(0.55, dur * 0.4);
+          tl.set(sceneContainer, { visible: true, alpha: 1 }, irisStart);
+          tl.set(prevRecord.container, { visible: false, alpha: 0 }, irisStart + irisDur);
+          tl.fromTo(
+            irisProxy,
+            { u: 0 },
+            {
+              u: 1,
+              duration: irisDur,
+              ease: "power3.out",
+              immediateRender: false,
+              onUpdate: () => {
+                if (irisProxy.u > 0.01 && irisProxy.u < 0.98) {
+                  const rad = Math.max(18, Math.hypot(CX, CY) * 1.18 * irisProxy.u);
+                  portalMask.clear();
+                  portalMask
+                    .circle(CX, CY, rad)
+                    .fill({ color: 0xffffff, alpha: 1 });
+                  portalMask.visible = true;
+                  sceneContainer.mask = portalMask;
+                } else {
+                  sceneContainer.mask = null;
+                  portalMask.visible = false;
+                }
+              },
+            },
+            irisStart
           );
         } else {
           if (prevRecord) {
@@ -590,6 +806,45 @@ export class StageEngine {
             shakeAmp: 0,
             duration: 0.55,
             ease: "back.out(1.4)",
+            immediateRender: false,
+          },
+          st
+        );
+      } else if (marker.camera === "dutch-swing") {
+        tl.fromTo(
+          this.camState,
+          { scale: 1.05, rotation: -0.055 },
+          {
+            scale: 1.05,
+            rotation: 0.055,
+            duration: Math.max(0.6, dur),
+            ease: "sine.inOut",
+            immediateRender: false,
+          },
+          st
+        );
+      } else if (marker.camera === "pulse-bounce") {
+        tl.fromTo(
+          this.camState,
+          { scale: 1.08, y: CY - 18 },
+          {
+            scale: 1.0,
+            y: CY,
+            duration: 0.45,
+            ease: "bounce.out",
+            immediateRender: false,
+          },
+          st
+        );
+      } else if (marker.camera === "slow-drift") {
+        tl.fromTo(
+          this.camState,
+          { scale: 1.0, y: CY + 8 },
+          {
+            scale: 1.07,
+            y: CY - 8,
+            duration: Math.max(0.8, dur),
+            ease: "none",
             immediateRender: false,
           },
           st
@@ -681,6 +936,36 @@ export class StageEngine {
             },
             delay
           );
+        } else if (style === "glitch-snap") {
+          const offsetX = uIdx % 2 === 0 ? -90 : 90;
+          tl.set(u.node, { alpha: 0, x: u.node.x + offsetX }, 0);
+          tl.fromTo(
+            u.node,
+            { alpha: 0, x: u.node.x + offsetX },
+            {
+              alpha: 1,
+              x: u.node.x,
+              duration: 0.22,
+              ease: "steps(4)",
+              immediateRender: false,
+            },
+            delay
+          );
+        } else if (style === "drop-bounce") {
+          const targetY = u.node.y;
+          tl.set(u.node, { alpha: 0, y: targetY - 190 }, 0);
+          tl.fromTo(
+            u.node,
+            { alpha: 0, y: targetY - 190 },
+            {
+              alpha: 1,
+              y: targetY,
+              duration: 0.52,
+              ease: "bounce.out",
+              immediateRender: false,
+            },
+            delay
+          );
         } else {
           tl.set(u.node, { alpha: 0, y: -24 }, 0);
           tl.set(u.node.scale, { x: 2.6, y: 2.6 }, 0);
@@ -754,36 +1039,49 @@ export class StageEngine {
   ): ActiveSceneState | null {
     this.masterTimeline.seek(t, false);
     const activeState = computeActiveSceneState(script.markers, t);
+    const activeIdx = activeState ? activeState.index : 0;
+    const activeInst = this.sceneInstances[activeIdx];
     const marker = activeState ? activeState.marker : script.markers[0];
-
-    const accentCol = hexToInt(marker.content.accentColor || "#FF4D2E");
-    const secCol = hexToInt(marker.content.secondaryColor || "#38BDF8");
-    const isLight =
-      marker.type === "portal-climax" && isColorBright(marker.content.bgColor);
-    const theme: MarkerThemeColors = { accentCol, secCol, isLight };
+    const cachedTheme = activeInst?.theme ?? buildSceneTheme(marker);
+    const theme: MarkerThemeColors = {
+      accentCol: cachedTheme.accentCol,
+      secCol: cachedTheme.secCol,
+      isLight: cachedTheme.isLight,
+    };
 
     if (this.bgShaderEngine) {
-      const bgCol = hexToInt(marker.content.bgColor || "#09060E");
-      const worldIndex =
-        WORLD_TO_INDEX[marker.content.bgWorld] ??
-        WORLD_TO_INDEX["sonic-shockwave"];
-
       this.bgShaderEngine.render({
         time: t,
-        worldIndex,
-        bgVec: intColorToVec3(bgCol),
-        accentVec: intColorToVec3(accentCol),
-        secVec: intColorToVec3(secCol),
-        bgHex: marker.content.bgColor || "#09060E",
-        accentHex: marker.content.accentColor || "#FF4D2E",
-        secHex: marker.content.secondaryColor || "#38BDF8",
+        worldIndex: cachedTheme.worldIndex,
+        bgVec: cachedTheme.bgVec,
+        accentVec: cachedTheme.accentVec,
+        secVec: cachedTheme.secVec,
+        bgHex: cachedTheme.bgHex,
+        accentHex: cachedTheme.accentHex,
+        secHex: cachedTheme.secHex,
         bass: audio.bass,
         mid: audio.mid,
         high: audio.high,
         transient: audio.transient,
-        isLight,
+        isLight: cachedTheme.isLight,
       });
     }
+
+    if (this.bgLayerContainer) {
+      const bgDeg = marker.content.bgRotation ?? 0;
+      const bgRad = (bgDeg * Math.PI) / 180;
+      this.bgLayerContainer.rotation = bgRad;
+      const cover = computeRotatedCoverScale(
+        this.stageWidth,
+        this.stageHeight,
+        this.stageWidth,
+        this.stageHeight,
+        bgDeg
+      );
+      this.bgLayerContainer.scale.set(cover);
+    }
+
+    this.syncBackgroundMedia(marker, t, isExporting);
 
     if (this.bgGraphics && this.bgAdditiveGraphics) {
       renderVectorBackground(
@@ -792,7 +1090,9 @@ export class StageEngine {
         t,
         marker,
         audio,
-        theme
+        theme,
+        this.stageWidth,
+        this.stageHeight
       );
     }
 
@@ -806,7 +1106,22 @@ export class StageEngine {
         activeState,
         script.markers[0],
         audio,
-        theme
+        theme,
+        this.stageWidth,
+        this.stageHeight
+      );
+    }
+
+    if (this.effectOverlayGraphics) {
+      renderSceneEffectOverlay(
+        this.effectOverlayGraphics,
+        marker.content.sceneEffect || "none",
+        t,
+        audio,
+        cachedTheme.accentCol,
+        cachedTheme.secCol,
+        this.stageWidth,
+        this.stageHeight
       );
     }
 
@@ -817,6 +1132,56 @@ export class StageEngine {
     }
 
     return activeState;
+  }
+
+  private syncBackgroundMedia(
+    marker: SceneMarker,
+    t: number,
+    isExporting: boolean
+  ): void {
+    if (!this.bgMediaSprite || !this.bgMediaScrim) return;
+    const bgId = marker.content.bgMediaId || "";
+    const asset = bgId ? this.mediaManager.get(bgId) : undefined;
+    if (!asset?.texture) {
+      this.bgMediaSprite.visible = false;
+      this.bgMediaScrim.visible = false;
+      this.activeBgMediaId = "";
+      return;
+    }
+
+    if (this.activeBgMediaId !== bgId) {
+      this.activeBgMediaId = bgId;
+      this.bgMediaSprite.texture = asset.texture;
+      const nW = asset.texture.width || this.stageWidth;
+      const nH = asset.texture.height || this.stageHeight;
+      const coverScale = Math.max(this.stageWidth / nW, this.stageHeight / nH);
+      this.bgMediaSprite.scale.set(coverScale);
+    }
+
+    const opacity =
+      typeof marker.content.bgMediaOpacity === "number"
+        ? Math.max(0, Math.min(1, marker.content.bgMediaOpacity))
+        : 0.75;
+    this.bgMediaSprite.alpha = opacity;
+    this.bgMediaSprite.visible = opacity > 0.01;
+    this.bgMediaScrim.visible = opacity > 0.01;
+    this.bgMediaScrim.alpha = Math.min(0.65, opacity * 0.55);
+
+    if (
+      !isExporting &&
+      asset.kind === "video" &&
+      asset.element instanceof HTMLVideoElement &&
+      asset.element.readyState >= 2
+    ) {
+      const vid = asset.element;
+      const vDur = Math.max(0.1, vid.duration || 5);
+      const dt = Math.max(0, t - marker.startTime);
+      const localT = dt % vDur;
+      if (Math.abs(vid.currentTime - localT) > 0.03) {
+        vid.currentTime = localT;
+      }
+      this.mediaManager.drawVideoFrame(asset);
+    }
   }
 
   public syncMediaAnd25DAtTime(
@@ -834,6 +1199,13 @@ export class StageEngine {
         }
       }
 
+      rec.headlineObj.container.rotation =
+        ((rec.marker.content.headlineRotation ?? 0) * Math.PI) / 180;
+      rec.sublineObj.container.rotation =
+        ((rec.marker.content.sublineRotation ?? 0) * Math.PI) / 180;
+      rec.mediaContainer.rotation =
+        ((rec.marker.content.mediaRotation ?? 0) * Math.PI) / 180;
+
       if (!rec.mediaSprite) continue;
 
       const dt = Math.max(0, t - rec.marker.startTime);
@@ -842,9 +1214,7 @@ export class StageEngine {
         Math.sin(t * 1.4) * 0.036 + audio.mid * 0.022 * Math.sin(t * 5.5);
 
       if (rec.mediaCard && rec.cardSpec) {
-        const loadedGallery = rec.cardSpec.galleryIds.filter((gid) =>
-          Boolean(this.mediaManager.get(gid)?.texture)
-        );
+        const loadedGallery = rec.loadedGalleryIds;
         let popScale = 1;
         if (loadedGallery.length > 0) {
           const slotDur = Math.max(
@@ -875,7 +1245,11 @@ export class StageEngine {
               loadedGallery.length > 1
                 ? `  ·  ${slotIdx + 1}/${loadedGallery.length}`
                 : "";
-            rec.mediaBadgeText.text = `${targetAsset.name.toUpperCase()}${suffix}`;
+            const nextBadge = `${targetAsset.name.toUpperCase()}${suffix}`;
+            if (rec.lastBadgeText !== nextBadge) {
+              rec.lastBadgeText = nextBadge;
+              rec.mediaBadgeText.text = nextBadge;
+            }
           }
 
           if (loadedGallery.length > 1 && slotLocal < 0.28) {
@@ -957,16 +1331,20 @@ export class StageEngine {
     }
 
     if (this.portalOverlayGraphics) {
-      this.portalOverlayGraphics.clear();
       const totalFlash = Math.min(
         0.42,
         this.camState.flashAlpha +
           (audio.transient > 0.72 ? (audio.transient - 0.72) * 0.16 : 0)
       );
       if (totalFlash > 0.01) {
+        this.portalOverlayGraphics.clear();
         this.portalOverlayGraphics
-          .rect(0, 0, 1080, 1920)
+          .rect(0, 0, this.stageWidth, this.stageHeight)
           .fill({ color: 0xffffff, alpha: totalFlash });
+        this.hadPortalFlash = true;
+      } else if (this.hadPortalFlash) {
+        this.portalOverlayGraphics.clear();
+        this.hadPortalFlash = false;
       }
     }
   }

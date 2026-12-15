@@ -1,31 +1,46 @@
 ---
-// Panel izquierdo: Biblioteca de medios locales y pista de audio reactiva
+// Panel izquierdo: Contenedor de assets por categoría (Astro public/assets/) y carga local
 ---
 
 <section
   id="panel-media"
-  class="hidden flex-1 min-h-0 flex-col overflow-hidden p-3.5 gap-4"
+  class="hidden flex-1 min-h-0 flex-col overflow-hidden p-3.5 gap-3"
 >
-  <div>
-    <h2 class="text-xs font-semibold text-slate-200 mb-1.5">
-      Visual Media Library (Local Disk)
-    </h2>
-    <p class="text-xs text-slate-400 mb-2.5">
-      Drop PNG, JPG, WebP, MP4, or WebM files. Loaded locally via ObjectURL for
-      zero CORS errors.
+  <div class="shrink-0">
+    <div class="flex items-center justify-between gap-2 mb-1.5">
+      <h2 class="text-xs font-semibold text-slate-200">Assets Library</h2>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button
+          id="btn-refresh-assets"
+          type="button"
+          title="Rescan public/assets/"
+          class="px-2 py-1 text-xs-tight font-medium text-slate-300 hover:text-white bg-studio-card hover:bg-studio-elevated border border-white/10 rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          Refresh
+        </button>
+        <button
+          id="btn-upload-media"
+          type="button"
+          class="px-2.5 py-1 text-xs-tight font-semibold text-white bg-studio-accent hover:bg-studio-accentHover rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          Upload Media
+        </button>
+      </div>
+    </div>
+
+    <p class="text-xs-tight text-slate-400 mb-2">
+      Auto-loaded from <span class="font-mono text-slate-300">public/assets/</span> or upload extra files anytime.
     </p>
+
     <div
       id="media-dropzone"
       tabindex="0"
       role="button"
-      aria-label="Drop images or videos here, or click to browse"
-      class="border border-dashed border-white/20 hover:border-studio-accent bg-studio-card rounded-lg p-4 text-center transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-studio-accent"
+      aria-label="Drop images or videos here, or click to upload"
+      class="border border-dashed border-white/15 hover:border-studio-accent bg-studio-card rounded-lg px-3 py-2.5 text-center transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-studio-accent"
     >
-      <p class="text-xs font-medium text-slate-200">
-        Drag &amp; Drop images or videos
-      </p>
-      <p class="text-xs-tight text-slate-400 mt-1">
-        or click to browse local files
+      <p class="text-xs-tight font-medium text-slate-200">
+        Drop PNG, JPG, WebP, MP4, or WebM here
       </p>
       <input
         id="media-file-input"
@@ -37,11 +52,74 @@
     </div>
   </div>
 
+  <!-- Category filter tabs -->
+  <div
+    id="asset-filter-bar"
+    role="tablist"
+    aria-label="Filter assets by category"
+    class="shrink-0 flex flex-wrap items-center gap-1"
+  >
+    <button
+      type="button"
+      role="tab"
+      data-asset-filter="all"
+      aria-selected="true"
+      class="px-2 py-0.5 text-xs-tight font-semibold rounded bg-studio-elevated text-white whitespace-nowrap shrink-0 cursor-pointer"
+    >
+      All
+    </button>
+    <button
+      type="button"
+      role="tab"
+      data-asset-filter="images"
+      aria-selected="false"
+      class="px-2 py-0.5 text-xs-tight font-medium rounded text-slate-400 hover:text-white whitespace-nowrap shrink-0 cursor-pointer"
+    >
+      Images
+    </button>
+    <button
+      type="button"
+      role="tab"
+      data-asset-filter="backgrounds"
+      aria-selected="false"
+      class="px-2 py-0.5 text-xs-tight font-medium rounded text-slate-400 hover:text-white whitespace-nowrap shrink-0 cursor-pointer"
+    >
+      Backgrounds
+    </button>
+    <button
+      type="button"
+      role="tab"
+      data-asset-filter="videos"
+      aria-selected="false"
+      class="px-2 py-0.5 text-xs-tight font-medium rounded text-slate-400 hover:text-white whitespace-nowrap shrink-0 cursor-pointer"
+    >
+      Videos
+    </button>
+    <button
+      type="button"
+      role="tab"
+      data-asset-filter="audio"
+      aria-selected="false"
+      class="px-2 py-0.5 text-xs-tight font-medium rounded text-slate-400 hover:text-white whitespace-nowrap shrink-0 cursor-pointer"
+    >
+      Audio
+    </button>
+    <button
+      type="button"
+      role="tab"
+      data-asset-filter="uploaded"
+      aria-selected="false"
+      class="px-2 py-0.5 text-xs-tight font-medium rounded text-slate-400 hover:text-white whitespace-nowrap shrink-0 cursor-pointer"
+    >
+      Uploaded
+    </button>
+  </div>
+
   <div class="flex-1 min-h-0 flex flex-col">
-    <div class="flex items-center justify-between mb-2">
-      <span class="text-xs font-semibold text-slate-300">Loaded Assets</span>
-      <span id="media-count-label" class="text-xs text-slate-500 tabular-nums">
-        1 built-in
+    <div class="flex items-center justify-between mb-1.5 shrink-0">
+      <span class="text-xs-tight font-semibold text-slate-300">Available Resources</span>
+      <span id="media-count-label" class="text-xs-tight text-slate-400 tabular-nums">
+        0 assets
       </span>
     </div>
     <div
@@ -50,37 +128,43 @@
     ></div>
   </div>
 
-  <div class="border-t border-white/10 pt-3">
+  <div class="border-t border-white/10 pt-2.5 shrink-0">
     <div class="flex items-center justify-between mb-1.5 gap-2">
-      <h2 class="text-xs font-semibold text-slate-200">Audio Reactive Track</h2>
+      <h2 class="text-xs font-semibold text-slate-200">Audio Track</h2>
       <div class="flex items-center gap-2">
         <button
           id="btn-panel-demo-audio"
           type="button"
-          class="text-xs text-sky-400 hover:text-sky-300 cursor-pointer"
+          class="text-xs-tight text-sky-400 hover:text-sky-300 whitespace-nowrap cursor-pointer"
         >
           Demo Beat
         </button>
         <button
           id="btn-clear-audio"
           type="button"
-          class="hidden text-xs text-rose-400 hover:text-rose-300 cursor-pointer"
+          class="hidden text-xs-tight text-rose-400 hover:text-rose-300 whitespace-nowrap cursor-pointer"
         >
           Remove
         </button>
       </div>
     </div>
-    <p id="audio-status-text" class="text-xs text-slate-400 mb-2 truncate">
-      Loading built-in 128 BPM demo beat...
+    <p id="audio-status-text" class="text-xs-tight text-slate-400 mb-2 truncate">
+      Loading audio track...
     </p>
-    <label class="block">
-      <span class="sr-only">Choose audio file</span>
+    <div class="flex items-center gap-2">
+      <button
+        id="btn-upload-audio"
+        type="button"
+        class="w-full py-1.5 px-3 text-xs font-semibold rounded bg-studio-elevated hover:bg-studio-hover text-slate-100 border border-white/10 transition-colors cursor-pointer"
+      >
+        Upload Audio (MP3 / WAV / M4A)
+      </button>
       <input
         id="audio-file-input"
         type="file"
         accept="audio/*,.mp3,.wav,.m4a,.ogg"
-        class="block w-full text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-studio-elevated file:text-slate-100 hover:file:bg-studio-hover cursor-pointer"
+        class="hidden"
       />
-    </label>
+    </div>
   </div>
 </section>

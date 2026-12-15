@@ -85,7 +85,9 @@ export function radix2FFT(real: Float64Array, imag: Float64Array): void {
 export function computeBandEnergiesFromSamples(
   frameSamples: Float32Array,
   sampleRate: number,
-  precomputedRanges?: Array<[number, number]>
+  precomputedRanges?: Array<[number, number]>,
+  outBins?: Float32Array | number[],
+  outOffset = 0
 ): BandEnergies {
   const n = frameSamples.length;
   const useScratch = n === FFT_SIZE;
@@ -94,13 +96,19 @@ export function computeBandEnergiesFromSamples(
   if (useScratch) imag.fill(0);
 
   let rmsSq = 0;
-  for (let i = 0; i < n; i++) {
-    const s = frameSamples[i];
-    rmsSq += s * s;
-    const hann = useScratch
-      ? HANN_WINDOW[i]
-      : 0.5 * (1 - Math.cos((2 * Math.PI * i) / (n - 1)));
-    real[i] = s * hann;
+  if (useScratch) {
+    for (let i = 0; i < FFT_SIZE; i++) {
+      const s = frameSamples[i];
+      rmsSq += s * s;
+      real[i] = s * HANN_WINDOW[i];
+    }
+  } else {
+    const scale = (2 * Math.PI) / (n - 1);
+    for (let i = 0; i < n; i++) {
+      const s = frameSamples[i];
+      rmsSq += s * s;
+      real[i] = s * 0.5 * (1 - Math.cos(scale * i));
+    }
   }
   const rms = Math.sqrt(rmsSq / n);
   radix2FFT(real, imag);
@@ -117,7 +125,9 @@ export function computeBandEnergiesFromSamples(
 
   const mags = useScratch ? SCRATCH_MAGS : new Float64Array(half);
   for (let b = 1; b < half; b++) {
-    const mag = Math.hypot(real[b], imag[b]) * invScale;
+    const re = real[b];
+    const im = imag[b];
+    const mag = Math.sqrt(re * re + im * im) * invScale;
     mags[b] = mag;
     const freq = b * binHz;
     if (freq <= 190) {
@@ -133,14 +143,14 @@ export function computeBandEnergiesFromSamples(
   }
 
   const ranges = precomputedRanges ?? computeLogBinRanges(sampleRate, n);
-  const bins = new Array<number>(NUM_SPECTRUM_BINS);
+  const target = outBins ?? new Array<number>(NUM_SPECTRUM_BINS);
   for (let sb = 0; sb < NUM_SPECTRUM_BINS; sb++) {
     const [idx0, idx1] = ranges[sb];
     let maxM = 0;
     for (let mIdx = idx0; mIdx <= idx1; mIdx++) {
       if (mags[mIdx] > maxM) maxM = mags[mIdx];
     }
-    bins[sb] = maxM;
+    target[outOffset + sb] = maxM;
   }
 
   return {
@@ -148,7 +158,7 @@ export function computeBandEnergiesFromSamples(
     mid: midCnt > 0 ? midSum / midCnt : 0,
     high: highCnt > 0 ? highSum / highCnt : 0,
     rms,
-    bins,
+    bins: outBins ? SCRATCH_BINS : (target as number[]),
   };
 }
 
@@ -168,34 +178,43 @@ export function analyzePCMToEnvelopeBank(
   const rawMid = new Float32Array(totalFrames);
   const rawHigh = new Float32Array(totalFrames);
   const rawRms = new Float32Array(totalFrames);
-  const rawBins: number[][] = new Array(totalFrames);
+  const spectrum = new Float32Array(totalFrames * NUM_SPECTRUM_BINS);
 
   let maxBass = 1e-6;
   let maxMid = 1e-6;
   let maxHigh = 1e-6;
   let maxRms = 1e-6;
   let maxBin = 1e-6;
+  const chLen = channelData.length;
+  const halfFFT = FFT_SIZE >> 1;
 
   for (let f = 0; f < totalFrames; f++) {
     const centerSample = Math.floor((f / analysisFps) * sr);
-    const startSample = centerSample - (FFT_SIZE >> 1);
+    const startSample = centerSample - halfFFT;
     for (let s = 0; s < FFT_SIZE; s++) {
       const idx = startSample + s;
-      winBuf[s] = idx >= 0 && idx < channelData.length ? channelData[idx] : 0;
+      winBuf[s] = idx >= 0 && idx < chLen ? channelData[idx] : 0;
     }
-    const bands = computeBandEnergiesFromSamples(winBuf, sr, binRanges);
+    const specOffset = f * NUM_SPECTRUM_BINS;
+    const bands = computeBandEnergiesFromSamples(
+      winBuf,
+      sr,
+      binRanges,
+      spectrum,
+      specOffset
+    );
     rawBass[f] = bands.bass;
     rawMid[f] = bands.mid;
     rawHigh[f] = bands.high;
     rawRms[f] = bands.rms;
-    rawBins[f] = bands.bins;
 
     if (bands.bass > maxBass) maxBass = bands.bass;
     if (bands.mid > maxMid) maxMid = bands.mid;
     if (bands.high > maxHigh) maxHigh = bands.high;
     if (bands.rms > maxRms) maxRms = bands.rms;
-    for (let bi = 0; bi < bands.bins.length; bi++) {
-      if (bands.bins[bi] > maxBin) maxBin = bands.bins[bi];
+    for (let bi = 0; bi < NUM_SPECTRUM_BINS; bi++) {
+      const v = spectrum[specOffset + bi];
+      if (v > maxBin) maxBin = v;
     }
   }
 
@@ -205,45 +224,41 @@ export function analyzePCMToEnvelopeBank(
   const high = new Float32Array(totalFrames);
   const rms = new Float32Array(totalFrames);
   const transient = new Float32Array(totalFrames);
-  const spectrum: Float32Array[] = new Array(totalFrames);
 
-  let prevEnergy = 0;
-  let smoothTrans = 0;
-  for (let k = 0; k < totalFrames; k++) {
-    if (isSilent) {
-      spectrum[k] = new Float32Array(NUM_SPECTRUM_BINS);
-      continue;
+  if (isSilent) {
+    spectrum.fill(0);
+  } else {
+    let prevEnergy = 0;
+    let smoothTrans = 0;
+    for (let k = 0; k < totalFrames; k++) {
+      const nb = clamp((rawBass[k] / maxBass) ** 0.78, 0, 1);
+      const nm = clamp((rawMid[k] / maxMid) ** 0.75, 0, 1);
+      const nh = clamp((rawHigh[k] / maxHigh) ** 0.72, 0, 1);
+      const nr = clamp(rawRms[k] / maxRms, 0, 1);
+
+      bass[k] = k === 0 ? nb : lerp(bass[k - 1], nb, nb > bass[k - 1] ? 0.72 : 0.28);
+      mid[k] = k === 0 ? nm : lerp(mid[k - 1], nm, nm > mid[k - 1] ? 0.65 : 0.3);
+      high[k] = k === 0 ? nh : lerp(high[k - 1], nh, nh > high[k - 1] ? 0.7 : 0.34);
+      rms[k] = k === 0 ? nr : lerp(rms[k - 1], nr, 0.45);
+
+      const combined = nb * 0.75 + nm * 0.25;
+      const flux = Math.max(0, combined - prevEnergy);
+      prevEnergy = lerp(prevEnergy, combined, 0.28);
+      smoothTrans = Math.max(smoothTrans * 0.82, clamp(flux * 2.9, 0, 1));
+      transient[k] = smoothTrans;
+
+      const rowOff = k * NUM_SPECTRUM_BINS;
+      const prevRowOff = rowOff - NUM_SPECTRUM_BINS;
+      for (let bIdx = 0; bIdx < NUM_SPECTRUM_BINS; bIdx++) {
+        const val = clamp((spectrum[rowOff + bIdx] / maxBin) ** 0.72, 0, 1);
+        if (k === 0) {
+          spectrum[rowOff + bIdx] = val;
+        } else {
+          const prev = spectrum[prevRowOff + bIdx];
+          spectrum[rowOff + bIdx] = lerp(prev, val, val > prev ? 0.75 : 0.32);
+        }
+      }
     }
-
-    const nb = clamp((rawBass[k] / maxBass) ** 0.78, 0, 1);
-    const nm = clamp((rawMid[k] / maxMid) ** 0.75, 0, 1);
-    const nh = clamp((rawHigh[k] / maxHigh) ** 0.72, 0, 1);
-    const nr = clamp(rawRms[k] / maxRms, 0, 1);
-
-    bass[k] = k === 0 ? nb : lerp(bass[k - 1], nb, nb > bass[k - 1] ? 0.72 : 0.28);
-    mid[k] = k === 0 ? nm : lerp(mid[k - 1], nm, nm > mid[k - 1] ? 0.65 : 0.3);
-    high[k] = k === 0 ? nh : lerp(high[k - 1], nh, nh > high[k - 1] ? 0.7 : 0.34);
-    rms[k] = k === 0 ? nr : lerp(rms[k - 1], nr, 0.45);
-
-    const combined = nb * 0.75 + nm * 0.25;
-    const flux = Math.max(0, combined - prevEnergy);
-    prevEnergy = lerp(prevEnergy, combined, 0.28);
-    smoothTrans = Math.max(smoothTrans * 0.82, clamp(flux * 2.9, 0, 1));
-    transient[k] = smoothTrans;
-
-    const sbOut = new Float32Array(NUM_SPECTRUM_BINS);
-    for (let bIdx = 0; bIdx < NUM_SPECTRUM_BINS; bIdx++) {
-      const val = clamp((rawBins[k][bIdx] / maxBin) ** 0.72, 0, 1);
-      sbOut[bIdx] =
-        k === 0
-          ? val
-          : lerp(
-              spectrum[k - 1][bIdx],
-              val,
-              val > spectrum[k - 1][bIdx] ? 0.75 : 0.32
-            );
-    }
-    spectrum[k] = sbOut;
   }
 
   const numBars = 240;
@@ -304,10 +319,11 @@ export function evaluateAudioAtTime(
   const f1 = Math.min(audioBank.totalFrames - 1, f0 + 1);
   const frac = exactFrame - f0;
 
-  const s0 = audioBank.spectrum[f0];
-  const s1 = audioBank.spectrum[f1];
+  const o0 = f0 * NUM_SPECTRUM_BINS;
+  const o1 = f1 * NUM_SPECTRUM_BINS;
+  const spec = audioBank.spectrum;
   for (let i = 0; i < NUM_SPECTRUM_BINS; i++) {
-    SCRATCH_BINS[i] = lerp(s0[i], s1[i], frac);
+    SCRATCH_BINS[i] = lerp(spec[o0 + i], spec[o1 + i], frac);
   }
 
   return {
@@ -356,14 +372,17 @@ export function generateDemoBeatPCM(
       sig += Math.sin(kickPhase * Math.PI * 2) * kickEnv * 0.58;
     }
 
-    for (const mt of markerTimes) {
-      const mdt = t - mt;
-      if (mdt >= 0 && mdt < 0.45) {
-        const impEnv = Math.exp(-mdt * 7.5);
-        sig +=
-          Math.sin((38 + 90 * Math.exp(-mdt * 22)) * mdt * Math.PI * 2) *
-          impEnv *
-          0.48;
+    if (t < 9.45) {
+      for (let m = 0; m < markerTimes.length; m++) {
+        const mdt = t - markerTimes[m];
+        if (mdt >= 0 && mdt < 0.45) {
+          const impEnv = Math.exp(-mdt * 7.5);
+          sig +=
+            Math.sin((38 + 90 * Math.exp(-mdt * 22)) * mdt * Math.PI * 2) *
+            impEnv *
+            0.48;
+          break;
+        }
       }
     }
 

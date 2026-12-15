@@ -5,7 +5,11 @@ export type BackgroundWorld =
   | "acoustic-chamber"
   | "hyper-tunnel"
   | "aurora-stage"
-  | "liquid-prism";
+  | "liquid-prism"
+  | "cyber-matrix"
+  | "solar-flare"
+  | "starfield-warp"
+  | "neon-equalizer";
 
 export type SceneType =
   | "kinetic-hook"
@@ -17,19 +21,77 @@ export type TransitionType =
   | "slam-cut"
   | "impact-zoom"
   | "portal-x1000"
-  | "whip-slide";
+  | "whip-slide"
+  | "flash-cut"
+  | "spin-zoom"
+  | "iris-reveal";
 
 export type CameraRigType =
   | "shake-impact"
   | "float-orbit"
   | "rush-zoom"
-  | "punch-hold";
+  | "punch-hold"
+  | "dutch-swing"
+  | "pulse-bounce"
+  | "slow-drift";
+
+export type SceneEffectOverlay =
+  | "none"
+  | "vignette-heavy"
+  | "scanlines"
+  | "chromatic-pulse"
+  | "letterbox"
+  | "film-grain"
+  | "glow-bloom";
 
 export type SplitMode = "words" | "chars";
-export type KineticStyle = "slam" | "mask-reveal" | "elastic-pop";
+export type KineticStyle =
+  | "slam"
+  | "mask-reveal"
+  | "elastic-pop"
+  | "glitch-snap"
+  | "drop-bounce";
 export type ExportMode = "mp4" | "webm";
+export type VideoAspectRatio = "9:16" | "16:9";
+export type AssetCategory =
+  | "all"
+  | "images"
+  | "backgrounds"
+  | "videos"
+  | "audio"
+  | "uploaded"
+  | "procedural";
+export type AssetSource = "container" | "uploaded" | "procedural";
 export type PresetId = "apparel" | "demo";
 export type SidebarTab = "markers" | "media";
+
+export interface StageDimensions {
+  aspectRatio: VideoAspectRatio;
+  width: number;
+  height: number;
+  cx: number;
+  cy: number;
+  label: string;
+  fileTag: string;
+}
+
+export interface BundledAssetEntry {
+  id: string;
+  name: string;
+  fileName: string;
+  category: Exclude<AssetCategory, "all" | "uploaded" | "procedural">;
+  kind: "image" | "video" | "audio";
+  url: string;
+  relativePath?: string;
+  sizeBytes: number;
+  source: "container";
+}
+
+export interface BundledAssetsManifest {
+  root: string;
+  categories: Array<Exclude<AssetCategory, "all" | "uploaded" | "procedural">>;
+  items: BundledAssetEntry[];
+}
 
 export interface SceneContent {
   headline: string;
@@ -45,6 +107,13 @@ export interface SceneContent {
   gridMode: string;
   mediaId: string;
   galleryMediaIds: string[];
+  bgMediaId?: string;
+  bgMediaOpacity?: number;
+  sceneEffect?: SceneEffectOverlay | string;
+  bgRotation?: number;
+  headlineRotation?: number;
+  sublineRotation?: number;
+  mediaRotation?: number;
 }
 
 export interface SceneMarker {
@@ -69,9 +138,13 @@ export interface ProjectPalette {
 
 export interface ProjectScript {
   title: string;
+  aspectRatio: VideoAspectRatio;
   duration: number;
   fps: 30 | 60;
   audioReactivity: number;
+  audioAssetId?: string;
+  audioPath?: string;
+  assetPaths?: Record<string, string>;
   palette: ProjectPalette;
   markers: SceneMarker[];
 }
@@ -86,8 +159,13 @@ export interface MediaManifestItem {
 export interface MediaAsset {
   id: string;
   name: string;
-  kind: "procedural" | "image" | "video";
+  fileName?: string;
+  kind: "procedural" | "image" | "video" | "audio";
+  category: Exclude<AssetCategory, "all">;
+  source: AssetSource;
   url: string;
+  relativePath?: string;
+  file?: File | null;
   element: HTMLImageElement | HTMLVideoElement | null;
   canvas?: HTMLCanvasElement | null;
   ctx?: CanvasRenderingContext2D | null;
@@ -112,7 +190,7 @@ export interface AudioEnvelopeBank {
   high: Float32Array;
   rms: Float32Array;
   transient: Float32Array;
-  spectrum: Float32Array[];
+  spectrum: Float32Array;
   peaks: Float32Array;
   bassPeaks: Float32Array;
 }
@@ -162,6 +240,8 @@ export interface AmbientParticleSeed {
 
 export interface BurstParticleSeed {
   angle: number;
+  cosA: number;
+  sinA: number;
   speed: number;
   size: number;
   gravity: number;
@@ -172,6 +252,7 @@ export interface BurstParticleSeed {
 export interface BurstSeed {
   startTime: number;
   accentColor: string;
+  accentColorInt: number;
   particles: BurstParticleSeed[];
 }
 
@@ -192,10 +273,13 @@ export interface BurstParticleState {
   x: number;
   y: number;
   angle: number;
+  cosA: number;
+  sinA: number;
   size: number;
   length: number;
   alpha: number;
   accentColor: string;
+  accentColorInt: number;
   isAccent: boolean;
 }
 
@@ -258,8 +342,23 @@ export interface CardSpec {
   galleryIds: string[];
 }
 
+export interface SceneThemeCache {
+  bgCol: number;
+  accentCol: number;
+  secCol: number;
+  bgVec: [number, number, number];
+  accentVec: [number, number, number];
+  secVec: [number, number, number];
+  bgHex: string;
+  accentHex: string;
+  secHex: string;
+  isLight: boolean;
+  worldIndex: number;
+}
+
 export interface SceneRenderInstance {
   marker: SceneMarker;
+  theme: SceneThemeCache;
   container: PIXI.Container;
   portalMask: PIXI.Graphics;
   mediaContainer: PIXI.Container;
@@ -267,7 +366,9 @@ export interface SceneRenderInstance {
   mediaCard: PIXI.Container | null;
   mediaBadgeText: PIXI.Text | null;
   cardSpec: CardSpec | null;
+  loadedGalleryIds: string[];
   activeGalleryId: string;
+  lastBadgeText: string;
   mediaBaseScale: number;
   mediaHalo: PIXI.Graphics | null;
   headlineObj: KineticHeadlineObj;
@@ -305,6 +406,10 @@ export interface StudioDomRefs {
   markerList: HTMLElement | null;
   markerCountLabel: HTMLElement | null;
   activeSceneIndicator: HTMLElement | null;
+  stageResolutionLabel: HTMLElement | null;
+  stageViewportContainer: HTMLElement | null;
+  btnAspect9x16: HTMLButtonElement | null;
+  btnAspect16x9: HTMLButtonElement | null;
   projectDurationBadge: HTMLElement | null;
   timelineDurationInfo: HTMLElement | null;
   timecodeDisplay: HTMLElement | null;
@@ -321,7 +426,11 @@ export interface StudioDomRefs {
   btnJumpPortal: HTMLButtonElement | null;
   fpsSelector: HTMLSelectElement | null;
   exportModeIndicator: HTMLElement | null;
+  btnExportMenu: HTMLButtonElement | null;
+  exportMenu: HTMLElement | null;
   btnExportVideo: HTMLButtonElement | null;
+  btnExportBundleZip: HTMLButtonElement | null;
+  btnExportJsonOnly: HTMLButtonElement | null;
   editLabel: HTMLInputElement | null;
   editStart: HTMLInputElement | null;
   editDuration: HTMLInputElement | null;
@@ -332,8 +441,21 @@ export interface StudioDomRefs {
   editHeadline: HTMLInputElement | null;
   editSubline: HTMLInputElement | null;
   editBgWorld: HTMLSelectElement | null;
+  editKineticStyle: HTMLSelectElement | null;
+  editSceneEffect: HTMLSelectElement | null;
   editAudioReactivity: HTMLSelectElement | null;
   editMediaId: HTMLSelectElement | null;
+  editBgMediaId: HTMLSelectElement | null;
+  editBgMediaOpacity: HTMLInputElement | null;
+  editBgMediaOpacityLabel: HTMLElement | null;
+  editBgRotation: HTMLInputElement | null;
+  editBgRotationLabel: HTMLElement | null;
+  editHeadlineRotation: HTMLInputElement | null;
+  editHeadlineRotationLabel: HTMLElement | null;
+  editSublineRotation: HTMLInputElement | null;
+  editSublineRotationLabel: HTMLElement | null;
+  editMediaRotation: HTMLInputElement | null;
+  editMediaRotationLabel: HTMLElement | null;
   editBgColor: HTMLInputElement | null;
   editAccentColor: HTMLInputElement | null;
   editSecondaryColor: HTMLInputElement | null;
@@ -352,9 +474,13 @@ export interface StudioDomRefs {
   meterHigh: HTMLElement | null;
   mediaDropzone: HTMLElement | null;
   mediaFileInput: HTMLInputElement | null;
+  btnUploadMedia: HTMLButtonElement | null;
+  btnRefreshAssets: HTMLButtonElement | null;
+  assetFilterBar: HTMLElement | null;
   mediaLibraryList: HTMLElement | null;
   mediaCountLabel: HTMLElement | null;
   audioFileInput: HTMLInputElement | null;
+  btnUploadAudio: HTMLButtonElement | null;
   audioStatusText: HTMLElement | null;
   btnClearAudio: HTMLButtonElement | null;
   modalScriptJson: HTMLElement | null;

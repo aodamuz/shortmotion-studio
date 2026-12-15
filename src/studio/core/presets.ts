@@ -5,7 +5,7 @@ import type {
   ProjectScript,
   SceneMarker,
 } from "../types";
-import { clamp } from "./math";
+import { clamp, normalizeAngleDeg, normalizeAspectRatio } from "./math";
 
 const VALID_BG_WORLDS: Record<BackgroundWorld, true> = {
   "sonic-shockwave": true,
@@ -13,6 +13,10 @@ const VALID_BG_WORLDS: Record<BackgroundWorld, true> = {
   "hyper-tunnel": true,
   "aurora-stage": true,
   "liquid-prism": true,
+  "cyber-matrix": true,
+  "solar-flare": true,
+  "starfield-warp": true,
+  "neon-equalizer": true,
 };
 
 export function resolveBgWorld(
@@ -49,6 +53,7 @@ export const APPAREL_MEDIA_MANIFEST: MediaManifestItem[] = [
 export function createApparelPromoProjectScript(): ProjectScript {
   return {
     title: "Estilo Diario — Franelas & Shorts Promo",
+    aspectRatio: "9:16",
     duration: 64.41,
     fps: 30,
     audioReactivity: 1.15,
@@ -347,6 +352,7 @@ export function createApparelPromoProjectScript(): ProjectScript {
 export function createDefaultProjectScript(): ProjectScript {
   return {
     title: "AERO-X1 Spatial Audio Launch",
+    aspectRatio: "9:16",
     duration: 12.0,
     fps: 30,
     audioReactivity: 1.0,
@@ -510,6 +516,15 @@ export function validateAndNormalizeProjectScript(raw: unknown): ProjectScript {
         galleryMediaIds: Array.isArray(content.galleryMediaIds)
           ? content.galleryMediaIds.map(String).filter(Boolean)
           : [],
+        bgMediaId: String(content.bgMediaId || ""),
+        bgMediaOpacity: Number.isFinite(Number(content.bgMediaOpacity))
+          ? clamp(Number(content.bgMediaOpacity), 0, 1)
+          : 0.75,
+        sceneEffect: String(content.sceneEffect || "none"),
+        bgRotation: normalizeAngleDeg(content.bgRotation, 5),
+        headlineRotation: normalizeAngleDeg(content.headlineRotation, 5),
+        sublineRotation: normalizeAngleDeg(content.sublineRotation, 5),
+        mediaRotation: normalizeAngleDeg(content.mediaRotation, 5),
       },
     };
   });
@@ -543,11 +558,47 @@ export function validateAndNormalizeProjectScript(raw: unknown): ProjectScript {
           lightBg: "#F1F5FD",
         };
 
+  const audioAssetId =
+    typeof obj.audioAssetId === "string" && obj.audioAssetId.trim()
+      ? obj.audioAssetId.trim()
+      : undefined;
+
+  const rawAudioPath =
+    typeof obj.audioPath === "string" ? obj.audioPath.trim() : "";
+  const audioPath =
+    rawAudioPath &&
+    !rawAudioPath.toLowerCase().startsWith("blob:") &&
+    !rawAudioPath.toLowerCase().startsWith("data:")
+      ? rawAudioPath
+      : undefined;
+
+  const assetPaths: Record<string, string> = {};
+  if (obj.assetPaths && typeof obj.assetPaths === "object") {
+    for (const [key, val] of Object.entries(
+      obj.assetPaths as Record<string, unknown>
+    )) {
+      if (typeof val !== "string") continue;
+      const trimmed = val.trim();
+      if (
+        !trimmed ||
+        trimmed.toLowerCase().startsWith("blob:") ||
+        trimmed.toLowerCase().startsWith("data:")
+      ) {
+        continue;
+      }
+      assetPaths[key] = trimmed;
+    }
+  }
+
   return {
     title: String(obj.title || "Untitled Short Ad"),
+    aspectRatio: normalizeAspectRatio(obj.aspectRatio),
     duration: Math.max(1, duration),
     fps,
     audioReactivity: reactivity,
+    ...(audioAssetId ? { audioAssetId } : {}),
+    ...(audioPath ? { audioPath } : {}),
+    ...(Object.keys(assetPaths).length > 0 ? { assetPaths } : {}),
     palette,
     markers: normalizedMarkers,
   };

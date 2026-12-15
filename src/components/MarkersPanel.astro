@@ -106,6 +106,9 @@
           <option value="impact-zoom">Impact Zoom</option>
           <option value="portal-x1000">Portal Zoom x1000</option>
           <option value="whip-slide">Whip Slide</option>
+          <option value="flash-cut">Flash Cut</option>
+          <option value="spin-zoom">Spin Zoom</option>
+          <option value="iris-reveal">Iris Reveal</option>
         </select>
       </label>
       <label class="flex flex-col gap-1">
@@ -118,6 +121,9 @@
           <option value="float-orbit">2.5D Float Orbit</option>
           <option value="rush-zoom">Forward Rush Zoom</option>
           <option value="punch-hold">Punch &amp; Hold</option>
+          <option value="dutch-swing">Dutch Swing</option>
+          <option value="pulse-bounce">Pulse Bounce</option>
+          <option value="slow-drift">Slow Drift</option>
         </select>
       </label>
       <label class="flex flex-col gap-1">
@@ -128,6 +134,34 @@
         >
           <option value="words">By Words</option>
           <option value="chars">By Characters</option>
+        </select>
+      </label>
+      <label class="flex flex-col gap-1">
+        <span class="text-slate-400">Text Effect</span>
+        <select
+          id="edit-kinetic-style"
+          class="bg-studio-surface border border-white/10 rounded px-2 py-1.5 text-slate-100 focus:outline-none focus:border-studio-accent"
+        >
+          <option value="slam">Impact Slam</option>
+          <option value="mask-reveal">Mask Reveal</option>
+          <option value="elastic-pop">Elastic Pop</option>
+          <option value="glitch-snap">Glitch Snap</option>
+          <option value="drop-bounce">Drop Bounce</option>
+        </select>
+      </label>
+      <label class="flex flex-col gap-1">
+        <span class="text-slate-400">Scene Overlay</span>
+        <select
+          id="edit-scene-effect"
+          class="bg-studio-surface border border-white/10 rounded px-2 py-1.5 text-slate-100 focus:outline-none focus:border-studio-accent"
+        >
+          <option value="none">None</option>
+          <option value="vignette-heavy">Cinematic Vignette</option>
+          <option value="scanlines">CRT Scanlines</option>
+          <option value="chromatic-pulse">Beat Flash Pulse</option>
+          <option value="letterbox">Cinema Letterbox</option>
+          <option value="film-grain">Film Grain</option>
+          <option value="glow-bloom">Soft Accent Bloom</option>
         </select>
       </label>
       <label class="flex flex-col gap-1 col-span-2">
@@ -159,6 +193,10 @@
           <option value="hyper-tunnel">Hyper-Tunnel 3D</option>
           <option value="aurora-stage">Aurora Stage</option>
           <option value="liquid-prism">Liquid Prism</option>
+          <option value="cyber-matrix">Cyber Matrix</option>
+          <option value="solar-flare">Solar Flare</option>
+          <option value="starfield-warp">Starfield Warp</option>
+          <option value="neon-equalizer">Neon Equalizer</option>
         </select>
       </label>
       <label class="flex flex-col gap-1">
@@ -174,7 +212,31 @@
         </select>
       </label>
       <label class="flex flex-col gap-1 col-span-2">
-        <span class="text-slate-400">Visual Media Asset</span>
+        <span class="text-slate-400">Background Media (Loop Video / Image)</span>
+        <select
+          id="edit-bg-media-id"
+          class="bg-studio-surface border border-white/10 rounded px-2 py-1.5 text-slate-100 focus:outline-none focus:border-studio-accent"
+        >
+          <option value="">None (Shader / Color Only)</option>
+        </select>
+      </label>
+      <label class="flex flex-col gap-1 col-span-2">
+        <div class="flex items-center justify-between text-slate-400">
+          <span>Background Media Opacity</span>
+          <span id="edit-bg-media-opacity-label" class="font-mono tabular-nums text-slate-300">75%</span>
+        </div>
+        <input
+          id="edit-bg-media-opacity"
+          type="range"
+          min="0"
+          max="1"
+          step="0.05"
+          value="0.75"
+          class="w-full accent-studio-accent cursor-pointer"
+        />
+      </label>
+      <label class="flex flex-col gap-1 col-span-2">
+        <span class="text-slate-400">Visual Media Asset (Card)</span>
         <select
           id="edit-media-id"
           class="bg-studio-surface border border-white/10 rounded px-2 py-1.5 text-slate-100 focus:outline-none focus:border-studio-accent"
@@ -185,6 +247,73 @@
           </option>
         </select>
       </label>
+      <div class="col-span-2 border-t border-white/10 pt-2.5 mt-0.5 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-slate-200 font-semibold">Rotation (360° · step 5°)</span>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <label class="flex flex-col gap-1">
+            <div class="flex items-center justify-between text-slate-400">
+              <span>Background</span>
+              <span id="edit-bg-rotation-label" class="font-mono tabular-nums text-slate-300">0°</span>
+            </div>
+            <input
+              id="edit-bg-rotation"
+              type="range"
+              min="0"
+              max="360"
+              step="5"
+              value="0"
+              class="w-full accent-studio-accent cursor-pointer"
+            />
+          </label>
+          <label class="flex flex-col gap-1">
+            <div class="flex items-center justify-between text-slate-400">
+              <span>Headline</span>
+              <span id="edit-headline-rotation-label" class="font-mono tabular-nums text-slate-300">0°</span>
+            </div>
+            <input
+              id="edit-headline-rotation"
+              type="range"
+              min="0"
+              max="360"
+              step="5"
+              value="0"
+              class="w-full accent-studio-accent cursor-pointer"
+            />
+          </label>
+          <label class="flex flex-col gap-1">
+            <div class="flex items-center justify-between text-slate-400">
+              <span>Subheadline</span>
+              <span id="edit-subline-rotation-label" class="font-mono tabular-nums text-slate-300">0°</span>
+            </div>
+            <input
+              id="edit-subline-rotation"
+              type="range"
+              min="0"
+              max="360"
+              step="5"
+              value="0"
+              class="w-full accent-studio-accent cursor-pointer"
+            />
+          </label>
+          <label class="flex flex-col gap-1">
+            <div class="flex items-center justify-between text-slate-400">
+              <span>Media / Card</span>
+              <span id="edit-media-rotation-label" class="font-mono tabular-nums text-slate-300">0°</span>
+            </div>
+            <input
+              id="edit-media-rotation"
+              type="range"
+              min="0"
+              max="360"
+              step="5"
+              value="0"
+              class="w-full accent-studio-accent cursor-pointer"
+            />
+          </label>
+        </div>
+      </div>
       <div class="col-span-2 grid grid-cols-3 gap-2">
         <label class="flex flex-col gap-1">
           <span class="text-slate-400">Base Bg</span>

@@ -1,5 +1,5 @@
 import * as Mp4Muxer from "mp4-muxer";
-import { clamp } from "../core/math";
+import { clamp, getStageDimensions } from "../core/math";
 import type { AudioManager } from "../media/audio-manager";
 import type { MediaManager } from "../media/media-manager";
 import type { StageEngine } from "../renderer/stage-engine";
@@ -14,7 +14,11 @@ export function detectExportMode(): ExportMode {
   return hasWebCodecs ? "mp4" : "webm";
 }
 
-async function pickSupportedVideoCodec(fps: 30 | 60): Promise<string | null> {
+async function pickSupportedVideoCodec(
+  fps: 30 | 60,
+  width: number,
+  height: number
+): Promise<string | null> {
   if (
     !window.isSecureContext ||
     typeof window.VideoEncoder !== "function"
@@ -26,8 +30,8 @@ async function pickSupportedVideoCodec(fps: 30 | 60): Promise<string | null> {
     try {
       const support = await VideoEncoder.isConfigSupported({
         codec,
-        width: 1080,
-        height: 1920,
+        width,
+        height,
         bitrate: 8_000_000,
         framerate: fps,
       });
@@ -58,22 +62,15 @@ function seekVideoDeterministically(
       return;
     }
     let settled = false;
-    const onSeeked = () => {
-      if (!settled) {
-        settled = true;
-        window.clearTimeout(timer);
-        videoEl.removeEventListener("seeked", onSeeked);
-        resolve();
-      }
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      videoEl.removeEventListener("seeked", finish);
+      resolve();
     };
-    const timer = window.setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        videoEl.removeEventListener("seeked", onSeeked);
-        resolve();
-      }
-    }, 400);
-    videoEl.addEventListener("seeked", onSeeked);
+    const timer = window.setTimeout(finish, 400);
+    videoEl.addEventListener("seeked", finish);
     videoEl.currentTime = clamped;
   });
 }
@@ -92,7 +89,13 @@ function downloadBlob(blob: Blob, filename: string): void {
 }
 
 export interface ExportCallbacks {
-  onStart: (useMp4: boolean, fps: 30 | 60, totalFrames: number) => void;
+  onStart: (
+    useMp4: boolean,
+    fps: 30 | 60,
+    totalFrames: number,
+    width: number,
+    height: number
+  ) => void;
   onProgress: (frame: number, totalFrames: number, percent: number) => void;
   onError: (message: string) => void;
   onFinish: () => void;
@@ -113,21 +116,29 @@ export class VideoExporter {
   }
 
   private async syncActiveVideosForExport(t: number): Promise<void> {
+    const syncedIds = new Set<string>();
     for (const rec of this.stageEngine.sceneInstances) {
       if (!rec.container.visible) continue;
-      const mediaId = rec.activeGalleryId || rec.marker.content.mediaId;
-      const asset = mediaId ? this.mediaManager.get(mediaId) : undefined;
-      if (
-        asset?.kind === "video" &&
-        asset.element instanceof HTMLVideoElement &&
-        asset.canvas &&
-        asset.ctx &&
-        asset.texture
-      ) {
-        const dt = Math.max(0, t - rec.marker.startTime);
-        const localT = dt % Math.max(0.1, asset.duration || 5);
-        await seekVideoDeterministically(asset.element, localT);
-        this.mediaManager.drawVideoFrame(asset);
+      const candidates = [
+        rec.activeGalleryId || rec.marker.content.mediaId,
+        rec.marker.content.bgMediaId || "",
+      ];
+      for (const mediaId of candidates) {
+        if (!mediaId || syncedIds.has(mediaId)) continue;
+        const asset = this.mediaManager.get(mediaId);
+        if (
+          asset?.kind === "video" &&
+          asset.element instanceof HTMLVideoElement &&
+          asset.canvas &&
+          asset.ctx &&
+          asset.texture
+        ) {
+          syncedIds.add(mediaId);
+          const dt = Math.max(0, t - rec.marker.startTime);
+          const localT = dt % Math.max(0.1, asset.duration || 5);
+          await seekVideoDeterministically(asset.element, localT);
+          this.mediaManager.drawVideoFrame(asset);
+        }
       }
     }
   }
@@ -143,11 +154,12 @@ export class VideoExporter {
     this.isExporting = true;
     this.cancelled = false;
 
+    const dims = getStageDimensions(script.aspectRatio);
     const totalFrames = Math.max(1, Math.round(script.duration * fps));
-    const codec = await pickSupportedVideoCodec(fps);
+    const codec = await pickSupportedVideoCodec(fps, dims.width, dims.height);
     const useMp4 = Boolean(codec);
 
-    callbacks.onStart(useMp4, fps, totalFrames);
+    callbacks.onStart(useMp4, fps, totalFrames, dims.width, dims.height);
 
     let muxer: Mp4Muxer.Muxer<Mp4Muxer.ArrayBufferTarget> | null = null;
     let encoder: VideoEncoder | null = null;
@@ -160,7 +172,7 @@ export class VideoExporter {
       if (useMp4 && codec) {
         muxer = new Mp4Muxer.Muxer({
           target: new Mp4Muxer.ArrayBufferTarget(),
-          video: { codec: "avc", width: 1080, height: 1920 },
+          video: { codec: "avc", width: dims.width, height: dims.height },
           fastStart: "in-memory",
         });
         encoder = new VideoEncoder({
@@ -169,8 +181,8 @@ export class VideoExporter {
         });
         encoder.configure({
           codec,
-          width: 1080,
-          height: 1920,
+          width: dims.width,
+          height: dims.height,
           bitrate: 8_000_000,
           framerate: fps,
         });
@@ -214,7 +226,9 @@ export class VideoExporter {
 
         const pct = Math.round(((frame + 1) / totalFrames) * 100);
         callbacks.onProgress(frame + 1, totalFrames, pct);
-        await new Promise((r) => window.setTimeout(r, 8));
+        if (frame % 4 === 0 || frame + 1 === totalFrames) {
+          await new Promise((r) => window.setTimeout(r, 0));
+        }
       }
 
       if (!this.cancelled) {
@@ -224,11 +238,11 @@ export class VideoExporter {
           muxer.finalize();
           downloadBlob(
             new Blob([muxer.target.buffer], { type: "video/mp4" }),
-            `shortmotion-9x16-${fps}fps.mp4`
+            `shortmotion-${dims.fileTag}-${fps}fps.mp4`
           );
         } else if (webmWriter) {
           const webmBlob = await webmWriter.complete();
-          downloadBlob(webmBlob, `shortmotion-9x16-${fps}fps.webm`);
+          downloadBlob(webmBlob, `shortmotion-${dims.fileTag}-${fps}fps.webm`);
         }
       } else if (encoder && encoder.state !== "closed") {
         encoder.close();

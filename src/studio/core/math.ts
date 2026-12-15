@@ -1,4 +1,10 @@
-import type { ActiveSceneState, PortalMetrics, SceneMarker } from "../types";
+import type {
+  ActiveSceneState,
+  PortalMetrics,
+  SceneMarker,
+  StageDimensions,
+  VideoAspectRatio,
+} from "../types";
 
 export function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
@@ -109,3 +115,60 @@ export function computePortalMetrics(
     flashAlpha: Math.sin(u * Math.PI) * 0.55,
   };
 }
+
+export function normalizeAngleDeg(value: unknown, step = 5): number {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return 0;
+  const clamped = clamp(num, 0, 360);
+  if (step <= 0) return Math.round(clamped);
+  return clamp(Math.round(clamped / step) * step, 0, 360);
+}
+
+export function computeRotatedCoverScale(
+  srcW: number,
+  srcH: number,
+  dstW: number,
+  dstH: number,
+  angleDeg: number
+): number {
+  const safeSrcW = Math.max(1, srcW);
+  const safeSrcH = Math.max(1, srcH);
+  const safeDstW = Math.max(1, dstW);
+  const safeDstH = Math.max(1, dstH);
+  const rad = (angleDeg * Math.PI) / 180;
+  const absCos = Math.abs(Math.cos(rad));
+  const absSin = Math.abs(Math.sin(rad));
+  const neededW = safeDstW * absCos + safeDstH * absSin;
+  const neededH = safeDstW * absSin + safeDstH * absCos;
+  return Math.max(neededW / safeSrcW, neededH / safeSrcH);
+}
+
+export function normalizeAspectRatio(value: unknown): VideoAspectRatio {
+  return value === "16:9" ? "16:9" : "9:16";
+}
+
+export function getStageDimensions(
+  aspectRatio: VideoAspectRatio | string | undefined
+): StageDimensions {
+  if (aspectRatio === "16:9") {
+    return {
+      aspectRatio: "16:9",
+      width: 1920,
+      height: 1080,
+      cx: 960,
+      cy: 540,
+      label: "1920 × 1080 (16:9)",
+      fileTag: "16x9",
+    };
+  }
+  return {
+    aspectRatio: "9:16",
+    width: 1080,
+    height: 1920,
+    cx: 540,
+    cy: 960,
+    label: "1080 × 1920 (9:16)",
+    fileTag: "9x16",
+  };
+}
+

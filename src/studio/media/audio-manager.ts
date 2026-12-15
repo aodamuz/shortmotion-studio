@@ -158,7 +158,7 @@ export class AudioManager {
             );
             try {
               await this.decodeAndBuildState(
-                arrayBuf.slice(0),
+                arrayBuf,
                 objUrl,
                 "promo_107bb0ea.wav"
               );
@@ -181,6 +181,37 @@ export class AudioManager {
         resolve(false);
       }
     });
+  }
+
+  public async loadFromUrl(
+    url: string,
+    fileName: string
+  ): Promise<boolean> {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) return false;
+      const arrayBuf = await res.arrayBuffer();
+      if (arrayBuf.byteLength <= 44) return false;
+      const mimeType = fileName.toLowerCase().endsWith(".mp3")
+        ? "audio/mpeg"
+        : fileName.toLowerCase().endsWith(".ogg")
+          ? "audio/ogg"
+          : fileName.toLowerCase().endsWith(".m4a")
+            ? "audio/mp4"
+            : "audio/wav";
+      const objUrl = URL.createObjectURL(
+        new Blob([arrayBuf], { type: mimeType })
+      );
+      try {
+        await this.decodeAndBuildState(arrayBuf, objUrl, fileName);
+        return true;
+      } catch {
+        URL.revokeObjectURL(objUrl);
+        return false;
+      }
+    } catch {
+      return false;
+    }
   }
 
   public clear(): void {
@@ -209,27 +240,36 @@ export class AudioManager {
   public drawWaveform(canvas: HTMLCanvasElement | null): void {
     if (!canvas?.parentElement) return;
     const rect = canvas.parentElement.getBoundingClientRect();
-    canvas.width = Math.max(300, Math.floor(rect.width));
-    canvas.height = Math.max(40, Math.floor(rect.height));
+    const nextW = Math.max(300, Math.floor(rect.width));
+    const nextH = Math.max(40, Math.floor(rect.height));
+    if (canvas.width !== nextW) canvas.width = nextW;
+    if (canvas.height !== nextH) canvas.height = nextH;
+
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    if (!this.state.peaks) return;
-
+    ctx.clearRect(0, 0, nextW, nextH);
     const peaks = this.state.peaks;
-    const bassPeaks = this.state.bassPeaks;
-    const midY = canvas.height / 2;
-    const barW = canvas.width / peaks.length;
+    if (!peaks) return;
 
+    const bassPeaks = this.state.bassPeaks;
+    const midY = nextH / 2;
+    const barW = nextW / peaks.length;
+    const drawW = Math.max(1, barW - 1);
+
+    ctx.fillStyle = "rgba(56, 189, 248, 0.55)";
     for (let i = 0; i < peaks.length; i++) {
-      const barH = Math.max(2, peaks[i] * (canvas.height * 0.8));
-      ctx.fillStyle = "rgba(56, 189, 248, 0.55)";
-      ctx.fillRect(i * barW, midY - barH / 2, Math.max(1, barW - 1), barH);
-      if (bassPeaks && bassPeaks[i] > 0.15) {
-        const bassH = Math.max(2, bassPeaks[i] * (canvas.height * 0.52));
-        ctx.fillStyle = "#FF4D2E";
-        ctx.fillRect(i * barW, midY - bassH / 2, Math.max(1, barW - 1), bassH);
+      const barH = Math.max(2, peaks[i] * (nextH * 0.8));
+      ctx.fillRect(i * barW, midY - barH / 2, drawW, barH);
+    }
+
+    if (bassPeaks) {
+      ctx.fillStyle = "#FF4D2E";
+      for (let i = 0; i < peaks.length; i++) {
+        if (bassPeaks[i] > 0.15) {
+          const bassH = Math.max(2, bassPeaks[i] * (nextH * 0.52));
+          ctx.fillRect(i * barW, midY - bassH / 2, drawW, bassH);
+        }
       }
     }
   }

@@ -11,6 +11,10 @@ export const WORLD_TO_INDEX: Record<BackgroundWorld, number> = {
   "hyper-tunnel": 2,
   "aurora-stage": 3,
   "liquid-prism": 4,
+  "cyber-matrix": 5,
+  "solar-flare": 6,
+  "starfield-warp": 7,
+  "neon-equalizer": 8,
 };
 
 const VERT_SRC = `
@@ -119,13 +123,54 @@ void main() {
     col += u_accentColor * rib1 * (0.42 + mid * 0.45 + high * 0.22);
     col += u_secondaryColor * rib2 * (0.36 + bass * 0.48);
     col += mix(u_accentColor, vec3(1.0, 0.9, 0.7), 0.3) * floorGlow;
-  } else {
+  } else if (u_world < 4.5) {
     vec2 wp = p * 3.4 + vec2(sin(p.y * 5.0 + u_time * 1.2), cos(p.x * 5.0 - u_time * 1.1)) * (0.28 + bass * 0.24);
     float c1 = 0.5 + 0.5 * sin(wp.x * 4.2 + fbm(wp + u_time * 0.25) * 5.0);
     float c2 = 0.5 + 0.5 * cos(wp.y * 4.5 - fbm(wp * 1.4 - u_time * 0.2) * 5.0);
     float caustic = pow(c1 * c2, 1.5);
     col = mix(u_bgColor, mix(u_secondaryColor, u_accentColor, c1), caustic * (0.65 + mid * 0.45));
     col += mix(u_accentColor, vec3(1.0), 0.3) * pow(caustic, 3.0) * (0.35 + trans * 0.75 + high * 0.35);
+  } else if (u_world < 5.5) {
+    // Cyber Matrix
+    vec2 gp = p;
+    float hor = abs(gp.y + 0.04);
+    float z = 0.35 / (hor + 0.06);
+    float gx = abs(fract(gp.x * z * 2.2) - 0.5);
+    float gz = abs(fract(z * 0.85 - u_time * (1.8 + bass * 0.8)) - 0.5);
+    float gridLine = smoothstep(0.06, 0.01, min(gx, gz)) * smoothstep(0.02, 0.24, hor);
+    float rain = pow(hash(vec2(floor(v_uv.x * 38.0), floor(v_uv.y * 22.0 + u_time * 5.0))), 8.0);
+    col = mix(u_bgColor, u_secondaryColor * 0.24, exp(-hor * 5.5));
+    col += mix(u_accentColor, u_secondaryColor, clamp(hor * 2.2, 0.0, 1.0)) * gridLine * (0.55 + bass * 0.65);
+    col += u_accentColor * rain * (0.35 + high * 0.65);
+  } else if (u_world < 6.5) {
+    // Solar Flare
+    float rays = pow(0.5 + 0.5 * sin(a * 12.0 + u_time * 0.9 + fbm(p * 3.0 + u_time * 0.2) * 3.0), 3.0);
+    float corona = exp(-abs(r - 0.22 - bass * 0.06) * 10.0);
+    float core = exp(-r * (4.0 - bass * 1.2));
+    col = mix(u_bgColor, u_secondaryColor * 0.45, rays * exp(-r * 1.8) * (0.6 + mid * 0.5));
+    col += mix(u_accentColor, u_secondaryColor, r * 1.4) * corona * (0.65 + bass * 0.7);
+    col += mix(u_accentColor, vec3(1.0, 0.95, 0.85), 0.55) * core * (0.55 + trans * 0.6);
+  } else if (u_world < 7.5) {
+    // Starfield Warp
+    float speed = u_time * (1.8 + bass * 1.2);
+    float angleCell = floor((a + 3.14159) / 0.14);
+    float streakPhase = fract(r * 2.6 - speed + hash(vec2(angleCell, 3.7)));
+    float star = smoothstep(0.92, 1.0, streakPhase) * smoothstep(0.05, 0.35, r);
+    float nebula = fbm(p * 2.6 + vec2(u_time * 0.14, -u_time * 0.11));
+    col = mix(u_bgColor, mix(u_secondaryColor, u_accentColor, nebula) * 0.45, nebula * 0.6);
+    col += mix(vec3(1.0), u_secondaryColor, 0.35) * star * (0.65 + high * 0.65 + trans * 0.45);
+    col += u_accentColor * exp(-r * 4.5) * (0.28 + bass * 0.55);
+  } else {
+    // Neon Equalizer
+    float wave1 = sin(p.x * 11.0 + u_time * 4.2) * (0.06 + bass * 0.12);
+    float wave2 = cos(p.x * 15.0 - u_time * 3.5) * (0.05 + mid * 0.10);
+    float glow1 = exp(-abs(p.y - wave1) * (15.0 - bass * 5.0));
+    float glow2 = exp(-abs(p.y - wave2) * (16.0 - mid * 5.0));
+    float bars = step(0.32, fract(v_uv.x * 24.0)) * step(abs(p.y), 0.08 + hash(vec2(floor(v_uv.x * 24.0), 1.0)) * (0.14 + bass * 0.24));
+    col = mix(u_bgColor, u_secondaryColor * 0.22, exp(-abs(p.y) * 4.5));
+    col += u_accentColor * bars * 0.45;
+    col += u_accentColor * glow1 * (0.55 + bass * 0.5);
+    col += u_secondaryColor * glow2 * (0.48 + high * 0.45);
   }
 
   float vig = smoothstep(0.24, 0.82, length(p * vec2(1.05, 0.76)));
@@ -226,17 +271,35 @@ export function createBackgroundShaderEngine(
   const texture = PIXI.Texture.from(canvas);
   texture.source.scaleMode = "linear";
   gl.viewport(0, 0, width, height);
+  gl.uniform2f(locs.res, width, height);
+
+  let lastWorld = -1;
+  let lastBg = "";
+  let lastAccent = "";
+  let lastSec = "";
+  let lastLight = -1;
 
   return {
     canvas,
     texture,
     render(params: ShaderRenderParams) {
-      gl.uniform2f(locs.res, width, height);
       gl.uniform1f(locs.time, params.time);
-      gl.uniform1f(locs.world, params.worldIndex);
-      gl.uniform3fv(locs.bgColor, params.bgVec);
-      gl.uniform3fv(locs.accentColor, params.accentVec);
-      gl.uniform3fv(locs.secondaryColor, params.secVec);
+      if (params.worldIndex !== lastWorld) {
+        lastWorld = params.worldIndex;
+        gl.uniform1f(locs.world, params.worldIndex);
+      }
+      if (params.bgHex !== lastBg) {
+        lastBg = params.bgHex;
+        gl.uniform3fv(locs.bgColor, params.bgVec);
+      }
+      if (params.accentHex !== lastAccent) {
+        lastAccent = params.accentHex;
+        gl.uniform3fv(locs.accentColor, params.accentVec);
+      }
+      if (params.secHex !== lastSec) {
+        lastSec = params.secHex;
+        gl.uniform3fv(locs.secondaryColor, params.secVec);
+      }
       gl.uniform4f(
         locs.audio,
         params.bass,
@@ -244,7 +307,11 @@ export function createBackgroundShaderEngine(
         params.high,
         params.transient
       );
-      gl.uniform1f(locs.isLight, params.isLight ? 1.0 : 0.0);
+      const isLightF = params.isLight ? 1.0 : 0.0;
+      if (isLightF !== lastLight) {
+        lastLight = isLightF;
+        gl.uniform1f(locs.isLight, isLightF);
+      }
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       texture.source.update();
     },

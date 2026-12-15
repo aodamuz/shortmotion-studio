@@ -2,23 +2,32 @@ import * as PIXI from "pixi.js";
 import gsap from "gsap";
 import * as Mp4Muxer from "mp4-muxer";
 import { ShortMotionCore } from "./core";
+import { matchesAssetCategoryFilter } from "./core/assets-catalog";
 import {
   clamp,
   computeRulerStep,
   formatTimecode,
+  getStageDimensions,
   isColorBright,
+  normalizeAngleDeg,
 } from "./core/math";
 import {
   createApparelPromoProjectScript,
   createDefaultProjectScript,
   validateAndNormalizeProjectScript,
 } from "./core/presets";
+import {
+  buildPortableProjectJson,
+  downloadProjectJsonOnly,
+  exportProjectBundleZip,
+} from "./export/bundle-exporter";
 import { detectExportMode, VideoExporter } from "./export/video-exporter";
 import { AudioManager } from "./media/audio-manager";
 import { MediaManager } from "./media/media-manager";
 import { StageEngine } from "./renderer/stage-engine";
 import type {
   ActiveSceneState,
+  AssetCategory,
   BackgroundWorld,
   EffectiveAudioSample,
   PresetId,
@@ -26,6 +35,7 @@ import type {
   SidebarTab,
   SplitMode,
   StudioDomRefs,
+  VideoAspectRatio,
 } from "./types";
 import { resolveDom } from "./ui/dom";
 
@@ -34,6 +44,37 @@ window.PIXI = PIXI;
 window.gsap = gsap;
 window.Mp4Muxer = Mp4Muxer;
 window.ShortMotionCore = ShortMotionCore;
+
+const LOOP_BASE_CLASS =
+  "px-2.5 py-1 rounded text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ";
+const LOOP_ON_CLASS = `${LOOP_BASE_CLASS}bg-studio-elevated text-studio-accent border-studio-accent/30`;
+const LOOP_OFF_CLASS = `${LOOP_BASE_CLASS}bg-studio-surface text-slate-400 border-white/10`;
+
+const TAB_BASE_CLASS =
+  "flex-1 py-1.5 px-3 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ";
+const TAB_ACTIVE_CLASS = `${TAB_BASE_CLASS}bg-studio-elevated text-white`;
+const TAB_IDLE_CLASS = `${TAB_BASE_CLASS}text-slate-400 hover:text-white`;
+
+const PRESET_BASE_CLASS =
+  "hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer ";
+const PRESET_ACTIVE_CLASS = `${PRESET_BASE_CLASS}text-white font-semibold border-b border-studio-accent pb-0.5`;
+const PRESET_IDLE_CLASS = `${PRESET_BASE_CLASS}text-slate-400 font-medium`;
+
+const ASPECT_BASE_CLASS =
+  "px-2.5 py-1 text-xs-tight font-semibold rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ";
+const ASPECT_ACTIVE_CLASS = `${ASPECT_BASE_CLASS}bg-studio-elevated text-white`;
+const ASPECT_IDLE_CLASS = `${ASPECT_BASE_CLASS}text-slate-400 hover:text-white`;
+
+const FILTER_BASE_CLASS =
+  "px-2 py-0.5 text-xs-tight rounded whitespace-nowrap shrink-0 cursor-pointer transition-colors ";
+const FILTER_ACTIVE_CLASS = `${FILTER_BASE_CLASS}font-semibold bg-studio-elevated text-white`;
+const FILTER_IDLE_CLASS = `${FILTER_BASE_CLASS}font-medium text-slate-400 hover:text-white`;
+
+function parseRoundedTime(value: string | undefined, fallback: number, min: number): number {
+  const n = Number.parseFloat(value ?? "");
+  const safe = Number.isFinite(n) ? n : fallback;
+  return Math.max(min, Math.round(safe * 1000) / 1000);
+}
 
 class ShortMotionStudio {
   private readonly mediaManager = new MediaManager();
@@ -47,14 +88,20 @@ class ShortMotionStudio {
 
   private dom!: StudioDomRefs;
   private activePreset: PresetId = "apparel";
+  private activeAssetFilter: AssetCategory = "all";
   private script: ProjectScript = validateAndNormalizeProjectScript(
     createApparelPromoProjectScript()
   );
   private selectedMarkerId: string = this.script.markers[0].id;
   private currentTime = 0;
   private isPlaying = false;
-  private loopEnabled = true;
+  private loopEnabled = false;
   private lastRafTimestamp = 0;
+  private lastTimecodeText = "";
+  private lastActiveSceneText = "";
+  private lastBassPct = -1;
+  private lastMidPct = -1;
+  private lastHighPct = -1;
 
   public async bootstrap(): Promise<void> {
     this.dom = resolveDom();
@@ -63,19 +110,50 @@ class ShortMotionStudio {
     this.updateExportModeBadge();
     this.wireUIEvents();
     this.initTimelineScrubbing();
+    this.updateAspectRatioUI();
     this.syncWorkspace(false);
 
     await this.stageEngine.init(this.dom.stageViewport);
 
-    await Promise.all([
-      this.mediaManager.preloadApparelAssets(),
-      this.loadBundledPromoAudio(true),
-    ]);
+    await this.mediaManager.loadContainerAssets();
+    await this.loadInitialAudio(true);
 
     this.refreshMediaLibraryUI();
     this.currentTime = 0.45;
     this.rebuildEngine();
     document.body.setAttribute("data-studio-ready", "true");
+  }
+
+  private setAspectRatio(ratio: VideoAspectRatio): void {
+    if (this.script.aspectRatio === ratio) return;
+    this.script.aspectRatio = ratio;
+    this.updateAspectRatioUI();
+    this.rebuildEngine();
+  }
+
+  private updateAspectRatioUI(): void {
+    const dims = getStageDimensions(this.script.aspectRatio);
+    const isWide = dims.aspectRatio === "16:9";
+    if (this.dom.stageResolutionLabel) {
+      this.dom.stageResolutionLabel.textContent = dims.label;
+    }
+    if (this.dom.stageViewport) {
+      this.dom.stageViewport.className = isWide
+        ? "relative w-full max-h-full aspect-[16/9] flex items-center justify-center"
+        : "relative h-full max-w-full aspect-[9/16] flex items-center justify-center";
+    }
+    if (this.dom.btnAspect9x16) {
+      this.dom.btnAspect9x16.setAttribute("aria-pressed", String(!isWide));
+      this.dom.btnAspect9x16.className = !isWide
+        ? ASPECT_ACTIVE_CLASS
+        : ASPECT_IDLE_CLASS;
+    }
+    if (this.dom.btnAspect16x9) {
+      this.dom.btnAspect16x9.setAttribute("aria-pressed", String(isWide));
+      this.dom.btnAspect16x9.className = isWide
+        ? ASPECT_ACTIVE_CLASS
+        : ASPECT_IDLE_CLASS;
+    }
   }
 
   private syncWorkspace(rebuild = true): void {
@@ -119,7 +197,11 @@ class ShortMotionStudio {
     audio: EffectiveAudioSample
   ): void {
     if (this.dom.timecodeDisplay) {
-      this.dom.timecodeDisplay.textContent = `${formatTimecode(this.currentTime)} / ${formatTimecode(this.script.duration)}`;
+      const nextTc = `${formatTimecode(this.currentTime)} / ${formatTimecode(this.script.duration)}`;
+      if (nextTc !== this.lastTimecodeText) {
+        this.lastTimecodeText = nextTc;
+        this.dom.timecodeDisplay.textContent = nextTc;
+      }
     }
     if (this.dom.timelinePlayhead) {
       const pct =
@@ -128,16 +210,26 @@ class ShortMotionStudio {
     }
     if (activeState?.marker && this.dom.activeSceneIndicator) {
       const num = String(activeState.index + 1).padStart(2, "0");
-      this.dom.activeSceneIndicator.textContent = `${num}. ${activeState.marker.label}`;
+      const nextScene = `${num}. ${activeState.marker.label}`;
+      if (nextScene !== this.lastActiveSceneText) {
+        this.lastActiveSceneText = nextScene;
+        this.dom.activeSceneIndicator.textContent = nextScene;
+      }
     }
-    if (this.dom.meterBass) {
-      this.dom.meterBass.style.width = `${Math.round(clamp(audio.bass, 0, 1) * 100)}%`;
+    const bassPct = Math.round(clamp(audio.bass, 0, 1) * 100);
+    if (this.dom.meterBass && bassPct !== this.lastBassPct) {
+      this.lastBassPct = bassPct;
+      this.dom.meterBass.style.width = `${bassPct}%`;
     }
-    if (this.dom.meterMid) {
-      this.dom.meterMid.style.width = `${Math.round(clamp(audio.mid, 0, 1) * 100)}%`;
+    const midPct = Math.round(clamp(audio.mid, 0, 1) * 100);
+    if (this.dom.meterMid && midPct !== this.lastMidPct) {
+      this.lastMidPct = midPct;
+      this.dom.meterMid.style.width = `${midPct}%`;
     }
-    if (this.dom.meterHigh) {
-      this.dom.meterHigh.style.width = `${Math.round(clamp(audio.high, 0, 1) * 100)}%`;
+    const highPct = Math.round(clamp(audio.high, 0, 1) * 100);
+    if (this.dom.meterHigh && highPct !== this.lastHighPct) {
+      this.lastHighPct = highPct;
+      this.dom.meterHigh.style.width = `${highPct}%`;
     }
   }
 
@@ -235,6 +327,12 @@ class ShortMotionStudio {
     if (this.dom.editBgWorld) {
       this.dom.editBgWorld.value = marker.content.bgWorld || "sonic-shockwave";
     }
+    if (this.dom.editKineticStyle) {
+      this.dom.editKineticStyle.value = marker.content.kineticStyle || "slam";
+    }
+    if (this.dom.editSceneEffect) {
+      this.dom.editSceneEffect.value = marker.content.sceneEffect || "none";
+    }
     if (this.dom.editAudioReactivity) {
       this.dom.editAudioReactivity.value = String(
         this.script.audioReactivity ?? 1
@@ -243,6 +341,31 @@ class ShortMotionStudio {
     if (this.dom.editMediaId) {
       this.dom.editMediaId.value = marker.content.mediaId || "";
     }
+    if (this.dom.editBgMediaId) {
+      this.dom.editBgMediaId.value = marker.content.bgMediaId || "";
+    }
+    const bgOp =
+      typeof marker.content.bgMediaOpacity === "number"
+        ? clamp(marker.content.bgMediaOpacity, 0, 1)
+        : 0.75;
+    if (this.dom.editBgMediaOpacity) {
+      this.dom.editBgMediaOpacity.value = String(bgOp);
+    }
+    if (this.dom.editBgMediaOpacityLabel) {
+      this.dom.editBgMediaOpacityLabel.textContent = `${Math.round(bgOp * 100)}%`;
+    }
+    const bgRot = normalizeAngleDeg(marker.content.bgRotation, 5);
+    const headlineRot = normalizeAngleDeg(marker.content.headlineRotation, 5);
+    const sublineRot = normalizeAngleDeg(marker.content.sublineRotation, 5);
+    const mediaRot = normalizeAngleDeg(marker.content.mediaRotation, 5);
+    if (this.dom.editBgRotation) this.dom.editBgRotation.value = String(bgRot);
+    if (this.dom.editBgRotationLabel) this.dom.editBgRotationLabel.textContent = `${bgRot}°`;
+    if (this.dom.editHeadlineRotation) this.dom.editHeadlineRotation.value = String(headlineRot);
+    if (this.dom.editHeadlineRotationLabel) this.dom.editHeadlineRotationLabel.textContent = `${headlineRot}°`;
+    if (this.dom.editSublineRotation) this.dom.editSublineRotation.value = String(sublineRot);
+    if (this.dom.editSublineRotationLabel) this.dom.editSublineRotationLabel.textContent = `${sublineRot}°`;
+    if (this.dom.editMediaRotation) this.dom.editMediaRotation.value = String(mediaRot);
+    if (this.dom.editMediaRotationLabel) this.dom.editMediaRotationLabel.textContent = `${mediaRot}°`;
     if (this.dom.editBgColor) {
       this.dom.editBgColor.value = marker.content.bgColor || "#09060E";
     }
@@ -267,17 +390,8 @@ class ShortMotionStudio {
     if (!marker) return;
 
     marker.label = this.dom.editLabel?.value.trim() || "Scene";
-    marker.startTime = Math.max(
-      0,
-      Math.round((Number.parseFloat(this.dom.editStart?.value || "0") || 0) * 1000) /
-        1000
-    );
-    marker.duration = Math.max(
-      0.4,
-      Math.round(
-        (Number.parseFloat(this.dom.editDuration?.value || "2") || 2.0) * 1000
-      ) / 1000
-    );
+    marker.startTime = parseRoundedTime(this.dom.editStart?.value, 0, 0);
+    marker.duration = parseRoundedTime(this.dom.editDuration?.value, 2.0, 0.4);
     marker.type = this.dom.editType?.value || marker.type;
     marker.transition = this.dom.editTransition?.value || marker.transition;
     marker.camera = this.dom.editCamera?.value || marker.camera;
@@ -287,12 +401,40 @@ class ShortMotionStudio {
     marker.content.subline = this.dom.editSubline?.value || "";
     marker.content.bgWorld = (this.dom.editBgWorld?.value ||
       "sonic-shockwave") as BackgroundWorld;
+    marker.content.kineticStyle = this.dom.editKineticStyle?.value || "slam";
+    marker.content.sceneEffect = this.dom.editSceneEffect?.value || "none";
 
     const nextMediaId = this.dom.editMediaId?.value || "";
     if (nextMediaId !== marker.content.mediaId) {
       marker.content.galleryMediaIds = nextMediaId ? [nextMediaId] : [];
     }
     marker.content.mediaId = nextMediaId;
+    marker.content.bgMediaId = this.dom.editBgMediaId?.value || "";
+    const parsedOpacity = Number.parseFloat(
+      this.dom.editBgMediaOpacity?.value ?? "0.75"
+    );
+    marker.content.bgMediaOpacity = Number.isFinite(parsedOpacity)
+      ? clamp(parsedOpacity, 0, 1)
+      : 0.75;
+    if (this.dom.editBgMediaOpacityLabel) {
+      this.dom.editBgMediaOpacityLabel.textContent = `${Math.round(marker.content.bgMediaOpacity * 100)}%`;
+    }
+    marker.content.bgRotation = normalizeAngleDeg(this.dom.editBgRotation?.value, 5);
+    marker.content.headlineRotation = normalizeAngleDeg(this.dom.editHeadlineRotation?.value, 5);
+    marker.content.sublineRotation = normalizeAngleDeg(this.dom.editSublineRotation?.value, 5);
+    marker.content.mediaRotation = normalizeAngleDeg(this.dom.editMediaRotation?.value, 5);
+    if (this.dom.editBgRotationLabel) {
+      this.dom.editBgRotationLabel.textContent = `${marker.content.bgRotation}°`;
+    }
+    if (this.dom.editHeadlineRotationLabel) {
+      this.dom.editHeadlineRotationLabel.textContent = `${marker.content.headlineRotation}°`;
+    }
+    if (this.dom.editSublineRotationLabel) {
+      this.dom.editSublineRotationLabel.textContent = `${marker.content.sublineRotation}°`;
+    }
+    if (this.dom.editMediaRotationLabel) {
+      this.dom.editMediaRotationLabel.textContent = `${marker.content.mediaRotation}°`;
+    }
     marker.content.bgColor = this.dom.editBgColor?.value || "#09060E";
     marker.content.accentColor = this.dom.editAccentColor?.value || "#FF4D2E";
     marker.content.secondaryColor =
@@ -392,6 +534,7 @@ class ShortMotionStudio {
         const startX = ev.clientX;
         const origStart = m.startTime;
         const trackRect = track.getBoundingClientRect();
+        let dragRaf = 0;
 
         const onMove = (moveEv: MouseEvent) => {
           const dx = moveEv.clientX - startX;
@@ -402,10 +545,19 @@ class ShortMotionStudio {
           chip.style.left = `${(m.startTime / total) * 100}%`;
           timeEl.textContent = `${m.startTime.toFixed(2)}s`;
           if (this.dom.editStart) this.dom.editStart.value = String(m.startTime);
-          this.renderAtTime(this.currentTime);
+          if (!dragRaf) {
+            dragRaf = window.requestAnimationFrame(() => {
+              dragRaf = 0;
+              this.renderAtTime(this.currentTime);
+            });
+          }
         };
 
         const onUp = () => {
+          if (dragRaf) {
+            window.cancelAnimationFrame(dragRaf);
+            dragRaf = 0;
+          }
           window.removeEventListener("mousemove", onMove);
           window.removeEventListener("mouseup", onUp);
           this.script = validateAndNormalizeProjectScript(this.script);
@@ -474,11 +626,67 @@ class ShortMotionStudio {
 
   private loadDemoBeatAudio(): void {
     const state = this.audioManager.loadDemoBeat(this.script.duration);
+    delete this.script.audioAssetId;
+    delete this.script.audioPath;
     const dur = state.bank?.duration ?? this.script.duration;
     this.updateAudioUI(
       `Active: ${state.fileName} (${dur.toFixed(1)}s)`,
       true
     );
+  }
+
+  private async loadInitialAudio(skipRender = false): Promise<void> {
+    const bundledAudio = this.mediaManager.getBundledAudio();
+    if (bundledAudio.length > 0) {
+      const first = bundledAudio[0];
+      if (this.dom.audioStatusText) {
+        this.dom.audioStatusText.textContent = `Loading ${first.fileName}...`;
+      }
+      const ok = await this.audioManager.loadFromUrl(first.url, first.fileName);
+      if (ok) {
+        this.script.audioAssetId = first.id;
+        this.script.audioPath = first.relativePath
+          ? `/${first.relativePath.replace(/^\/+/, "")}`
+          : first.url;
+        const dur =
+          this.audioManager.state.buffer?.duration ??
+          this.audioManager.state.bank?.duration ??
+          this.script.duration;
+        this.updateAudioUI(
+          `Loaded: ${first.name} (${dur.toFixed(1)}s)`,
+          true,
+          skipRender
+        );
+        return;
+      }
+    }
+    await this.loadBundledPromoAudio(skipRender);
+  }
+
+  private async loadContainerAudio(
+    id: string,
+    url: string,
+    fileName: string,
+    displayName: string,
+    relativePath?: string
+  ): Promise<void> {
+    if (this.dom.audioStatusText) {
+      this.dom.audioStatusText.textContent = `Loading ${fileName}...`;
+    }
+    const ok = await this.audioManager.loadFromUrl(url, fileName);
+    if (ok) {
+      this.script.audioAssetId = id;
+      this.script.audioPath = relativePath
+        ? `/${relativePath.replace(/^\/+/, "")}`
+        : url;
+      const dur =
+        this.audioManager.state.buffer?.duration ??
+        this.audioManager.state.bank?.duration ??
+        this.script.duration;
+      this.updateAudioUI(`Loaded: ${displayName} (${dur.toFixed(1)}s)`, true);
+    } else if (this.dom.audioStatusText) {
+      this.dom.audioStatusText.textContent = "Unable to decode audio track.";
+    }
   }
 
   private async loadBundledPromoAudio(skipRender = false): Promise<void> {
@@ -503,8 +711,18 @@ class ShortMotionStudio {
   private async handleAudioFileUpload(file: File): Promise<void> {
     try {
       const state = await this.audioManager.loadFromFile(file);
+      const audioAsset = await this.mediaManager.registerAudioFile(file);
+      this.script.audioAssetId = audioAsset.id;
+      this.script.audioPath = audioAsset.relativePath
+        ? `/${audioAsset.relativePath.replace(/^\/+/, "")}`
+        : audioAsset.url;
+      this.refreshMediaLibraryUI();
       const dur = state.buffer?.duration ?? state.bank?.duration ?? 0;
-      this.updateAudioUI(`Loaded: ${file.name} (${dur.toFixed(1)}s)`, true);
+      const savedLabel =
+        audioAsset.source === "container"
+          ? `Saved in assets/audio: ${audioAsset.fileName || file.name}`
+          : `Loaded: ${file.name}`;
+      this.updateAudioUI(`${savedLabel} (${dur.toFixed(1)}s)`, true);
     } catch {
       if (this.dom.audioStatusText) {
         this.dom.audioStatusText.textContent = "Unable to decode audio file.";
@@ -514,6 +732,8 @@ class ShortMotionStudio {
 
   private clearGuideAudio(): void {
     this.audioManager.clear();
+    delete this.script.audioAssetId;
+    delete this.script.audioPath;
     if (this.dom.audioFileInput) this.dom.audioFileInput.value = "";
     this.updateAudioUI("Silent deterministic mode active", false);
   }
@@ -522,27 +742,89 @@ class ShortMotionStudio {
     if (!this.dom.mediaLibraryList || !this.dom.editMediaId) return;
 
     const prevSelectVal = this.dom.editMediaId.value;
+    const prevBgSelectVal = this.dom.editBgMediaId?.value || "";
     const optionsFrag = document.createDocumentFragment();
     const defaultOpt = document.createElement("option");
     defaultOpt.value = "";
     defaultOpt.textContent = "None / Procedural Graphic";
     optionsFrag.appendChild(defaultOpt);
 
+    const bgOptionsFrag = document.createDocumentFragment();
+    const defaultBgOpt = document.createElement("option");
+    defaultBgOpt.value = "";
+    defaultBgOpt.textContent = "None (Shader / Color Only)";
+    bgOptionsFrag.appendChild(defaultBgOpt);
+
     const listFrag = document.createDocumentFragment();
     const assets = this.mediaManager.values();
+    const filteredAssets = assets.filter((asset) =>
+      matchesAssetCategoryFilter(asset.category, this.activeAssetFilter)
+    );
     if (this.dom.mediaCountLabel) {
-      this.dom.mediaCountLabel.textContent = `${assets.length} ${assets.length === 1 ? "asset" : "assets"}`;
+      this.dom.mediaCountLabel.textContent = `${filteredAssets.length} of ${assets.length}`;
     }
 
     for (const asset of assets) {
-      const opt = document.createElement("option");
-      opt.value = asset.id;
-      opt.textContent = `${asset.kind.toUpperCase()}: ${asset.name}`;
-      optionsFrag.appendChild(opt);
+      if (asset.kind !== "audio") {
+        const opt = document.createElement("option");
+        opt.value = asset.id;
+        opt.textContent = `${asset.category.toUpperCase()}: ${asset.name}`;
+        optionsFrag.appendChild(opt);
+      }
 
+      if (asset.kind === "image" || asset.kind === "video") {
+        const bgOpt = document.createElement("option");
+        bgOpt.value = asset.id;
+        bgOpt.textContent = `${asset.kind === "video" ? "VIDEO" : asset.category === "backgrounds" ? "BG" : "IMG"}: ${asset.name}`;
+        bgOptionsFrag.appendChild(bgOpt);
+      }
+    }
+
+    if (filteredAssets.length === 0) {
+      const empty = document.createElement("div");
+      empty.className =
+        "p-4 rounded-lg border border-dashed border-white/10 text-center text-xs-tight text-slate-400";
+      empty.textContent =
+        this.activeAssetFilter === "videos"
+          ? "No videos in public/assets/videos/ yet. Drop files there or click Upload Media."
+          : this.activeAssetFilter === "uploaded"
+            ? "No custom files uploaded yet. Click Upload Media to add your own."
+            : "No resources in this category.";
+      listFrag.appendChild(empty);
+    }
+
+    for (const asset of filteredAssets) {
       const card = document.createElement("div");
       card.className =
-        "p-2.5 rounded-lg bg-studio-card border border-white/10 flex items-center justify-between gap-2";
+        "p-2 rounded-lg bg-studio-card border border-white/10 flex items-center gap-2.5";
+
+      if (asset.kind === "image" && asset.url) {
+        const thumb = document.createElement("img");
+        thumb.src = asset.url;
+        thumb.alt = asset.name;
+        thumb.loading = "lazy";
+        thumb.referrerPolicy = "no-referrer";
+        thumb.className =
+          "w-11 h-11 rounded object-cover bg-studio-surface shrink-0";
+        thumb.onerror = () => {
+          thumb.classList.add("hidden");
+        };
+        card.appendChild(thumb);
+      } else {
+        const placeholder = document.createElement("div");
+        placeholder.className =
+          "w-11 h-11 rounded bg-studio-surface border border-white/10 flex items-center justify-center text-2xs font-mono text-slate-400 shrink-0";
+        placeholder.textContent =
+          asset.kind === "audio"
+            ? "WAV"
+            : asset.kind === "video"
+              ? "VID"
+              : "3D";
+        card.appendChild(placeholder);
+      }
+
+      const body = document.createElement("div");
+      body.className = "min-w-0 flex-1 flex flex-col gap-1.5";
 
       const info = document.createElement("div");
       info.className = "min-w-0";
@@ -550,30 +832,71 @@ class ShortMotionStudio {
       title.className = "text-xs font-medium text-slate-200 truncate";
       title.textContent = asset.name;
       const meta = document.createElement("div");
-      meta.className = "text-xs-tight font-mono text-slate-400 truncate";
-      meta.textContent = `ID: ${asset.id} · ${asset.kind}`;
+      meta.className = "text-2xs text-slate-400 truncate";
+      meta.textContent = `${asset.category} · ${asset.source}`;
       info.appendChild(title);
       info.appendChild(meta);
-      card.appendChild(info);
+      body.appendChild(info);
 
-      const applyBtn = document.createElement("button");
-      applyBtn.type = "button";
-      applyBtn.className =
-        "px-2.5 py-1 text-xs-tight font-semibold bg-studio-elevated hover:bg-studio-hover text-slate-100 rounded border border-white/10 shrink-0 cursor-pointer";
-      applyBtn.textContent = "Use in Scene";
-      applyBtn.addEventListener("click", () => {
-        if (this.dom.editMediaId) this.dom.editMediaId.value = asset.id;
-        this.applyInspectorEdit();
-        this.switchSidebarTab("markers");
-      });
-      card.appendChild(applyBtn);
+      const actions = document.createElement("div");
+      actions.className = "flex items-center gap-1.5 flex-wrap";
 
+      if (asset.kind === "audio") {
+        const useAudioBtn = document.createElement("button");
+        useAudioBtn.type = "button";
+        useAudioBtn.className =
+          "px-2 py-0.5 text-2xs font-semibold bg-studio-elevated hover:bg-studio-hover text-sky-300 rounded border border-sky-500/30 shrink-0 cursor-pointer";
+        useAudioBtn.textContent = "Use Audio";
+        useAudioBtn.addEventListener("click", () => {
+          void this.loadContainerAudio(
+            asset.id,
+            asset.url,
+            asset.fileName || asset.name,
+            asset.name,
+            asset.relativePath
+          );
+        });
+        actions.appendChild(useAudioBtn);
+      } else {
+        const applyBtn = document.createElement("button");
+        applyBtn.type = "button";
+        applyBtn.className =
+          "px-2 py-0.5 text-2xs font-semibold bg-studio-elevated hover:bg-studio-hover text-slate-100 rounded border border-white/10 shrink-0 cursor-pointer";
+        applyBtn.textContent = "Card Media";
+        applyBtn.addEventListener("click", () => {
+          if (this.dom.editMediaId) this.dom.editMediaId.value = asset.id;
+          this.applyInspectorEdit();
+          this.switchSidebarTab("markers");
+        });
+        actions.appendChild(applyBtn);
+
+        if (asset.kind === "image" || asset.kind === "video") {
+          const bgBtn = document.createElement("button");
+          bgBtn.type = "button";
+          bgBtn.className =
+            "px-2 py-0.5 text-2xs font-semibold bg-studio-surface hover:bg-studio-elevated text-sky-300 rounded border border-sky-500/30 shrink-0 cursor-pointer";
+          bgBtn.textContent = "Set as Bg";
+          bgBtn.addEventListener("click", () => {
+            if (this.dom.editBgMediaId) this.dom.editBgMediaId.value = asset.id;
+            this.applyInspectorEdit();
+            this.switchSidebarTab("markers");
+          });
+          actions.appendChild(bgBtn);
+        }
+      }
+
+      body.appendChild(actions);
+      card.appendChild(body);
       listFrag.appendChild(card);
     }
 
     this.dom.editMediaId.replaceChildren(optionsFrag);
-    this.dom.mediaLibraryList.replaceChildren(listFrag);
     this.dom.editMediaId.value = prevSelectVal;
+    if (this.dom.editBgMediaId) {
+      this.dom.editBgMediaId.replaceChildren(bgOptionsFrag);
+      this.dom.editBgMediaId.value = prevBgSelectVal;
+    }
+    this.dom.mediaLibraryList.replaceChildren(listFrag);
     this.syncInspectorInputs();
   }
 
@@ -638,44 +961,45 @@ class ShortMotionStudio {
     this.dom.tabMarkers?.setAttribute("aria-pressed", String(isMarkers));
     this.dom.tabMedia?.setAttribute("aria-pressed", String(!isMarkers));
     if (this.dom.tabMarkers) {
-      this.dom.tabMarkers.className = `flex-1 py-1.5 px-3 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-        isMarkers
-          ? "bg-studio-elevated text-white"
-          : "text-slate-400 hover:text-white"
-      }`;
+      this.dom.tabMarkers.className = isMarkers
+        ? TAB_ACTIVE_CLASS
+        : TAB_IDLE_CLASS;
     }
     if (this.dom.tabMedia) {
-      this.dom.tabMedia.className = `flex-1 py-1.5 px-3 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-        !isMarkers
-          ? "bg-studio-elevated text-white"
-          : "text-slate-400 hover:text-white"
-      }`;
+      this.dom.tabMedia.className = !isMarkers
+        ? TAB_ACTIVE_CLASS
+        : TAB_IDLE_CLASS;
     }
   }
 
   private updatePresetNavStyles(): void {
     if (this.dom.btnLoadApparelCampaign) {
-      this.dom.btnLoadApparelCampaign.className = `${
+      this.dom.btnLoadApparelCampaign.className =
         this.activePreset === "apparel"
-          ? "text-white font-semibold border-b border-studio-accent pb-0.5 "
-          : "text-slate-400 font-medium "
-      }hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer`;
+          ? PRESET_ACTIVE_CLASS
+          : PRESET_IDLE_CLASS;
     }
     if (this.dom.btnResetDemo) {
-      this.dom.btnResetDemo.className = `${
+      this.dom.btnResetDemo.className =
         this.activePreset === "demo"
-          ? "text-white font-semibold border-b border-studio-accent pb-0.5 "
-          : "text-slate-400 font-medium "
-      }hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer`;
+          ? PRESET_ACTIVE_CLASS
+          : PRESET_IDLE_CLASS;
     }
   }
 
   private openJsonModal(): void {
     this.dom.jsonErrorMessage?.classList.add("hidden");
+    const portable = buildPortableProjectJson(this.script, this.mediaManager);
     if (this.dom.jsonEditorTextarea) {
-      this.dom.jsonEditorTextarea.value = JSON.stringify(this.script, null, 2);
+      this.dom.jsonEditorTextarea.value = JSON.stringify(portable, null, 2);
     }
     this.dom.modalScriptJson?.classList.remove("hidden");
+  }
+
+  private setExportMenuOpen(open: boolean): void {
+    if (!this.dom.exportMenu || !this.dom.btnExportMenu) return;
+    this.dom.exportMenu.classList.toggle("hidden", !open);
+    this.dom.btnExportMenu.setAttribute("aria-expanded", String(open));
   }
 
   private closeJsonModal(): void {
@@ -688,12 +1012,12 @@ class ShortMotionStudio {
     const fps: 30 | 60 = Number(this.dom.fpsSelector?.value) === 60 ? 60 : 30;
 
     await this.exporter.exportProject(this.script, fps, {
-      onStart: (useMp4, targetFps, totalFrames) => {
+      onStart: (useMp4, targetFps, totalFrames, width, height) => {
         this.dom.modalExport?.classList.remove("hidden");
         if (this.dom.exportSubtitle) {
           this.dom.exportSubtitle.textContent = useMp4
-            ? `Encoding 1080×1920 MP4 via WebCodecs (${targetFps} FPS)...`
-            : `Encoding 1080×1920 WebM Offline (${targetFps} FPS)...`;
+            ? `Encoding ${width}×${height} MP4 via WebCodecs (${targetFps} FPS)...`
+            : `Encoding ${width}×${height} WebM Offline (${targetFps} FPS)...`;
         }
         if (this.dom.exportFrameCounter) {
           this.dom.exportFrameCounter.textContent = `Frame 0 / ${totalFrames}`;
@@ -737,6 +1061,12 @@ class ShortMotionStudio {
     this.dom.tabMedia?.addEventListener("click", () =>
       this.switchSidebarTab("media")
     );
+    this.dom.btnAspect9x16?.addEventListener("click", () =>
+      this.setAspectRatio("9:16")
+    );
+    this.dom.btnAspect16x9?.addEventListener("click", () =>
+      this.setAspectRatio("16:9")
+    );
 
     this.dom.btnPlayPause?.addEventListener("click", () => {
       if (this.isPlaying) this.stopPlayback();
@@ -759,8 +1089,8 @@ class ShortMotionStudio {
           ? "Loop On"
           : "Loop Off";
         this.dom.btnToggleLoop.className = this.loopEnabled
-          ? "px-2.5 py-1 rounded text-xs font-medium bg-studio-elevated text-studio-accent border border-studio-accent/30 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          : "px-2.5 py-1 rounded text-xs font-medium bg-studio-surface text-slate-400 border border-white/10 transition-colors whitespace-nowrap shrink-0 cursor-pointer";
+          ? LOOP_ON_CLASS
+          : LOOP_OFF_CLASS;
       }
     });
 
@@ -785,8 +1115,9 @@ class ShortMotionStudio {
       );
       this.selectedMarkerId = this.script.markers[0].id;
       this.currentTime = 0;
+      this.updateAspectRatioUI();
       this.syncWorkspace();
-      void this.loadBundledPromoAudio();
+      void this.loadInitialAudio();
     });
 
     this.dom.btnResetDemo?.addEventListener("click", () => {
@@ -798,6 +1129,7 @@ class ShortMotionStudio {
       );
       this.selectedMarkerId = this.script.markers[0].id;
       this.currentTime = 0;
+      this.updateAspectRatioUI();
       this.syncWorkspace();
       this.loadDemoBeatAudio();
     });
@@ -814,14 +1146,40 @@ class ShortMotionStudio {
       this.dom.editHeadline,
       this.dom.editSubline,
       this.dom.editBgWorld,
+      this.dom.editKineticStyle,
+      this.dom.editSceneEffect,
       this.dom.editAudioReactivity,
       this.dom.editMediaId,
+      this.dom.editBgMediaId,
+      this.dom.editBgMediaOpacity,
+      this.dom.editBgRotation,
+      this.dom.editHeadlineRotation,
+      this.dom.editSublineRotation,
+      this.dom.editMediaRotation,
       this.dom.editBgColor,
       this.dom.editAccentColor,
       this.dom.editSecondaryColor,
     ];
     for (const el of inspectorInputs) {
       el?.addEventListener("change", () => this.applyInspectorEdit());
+    }
+    this.dom.editBgMediaOpacity?.addEventListener("input", () => {
+      if (this.dom.editBgMediaOpacityLabel && this.dom.editBgMediaOpacity) {
+        this.dom.editBgMediaOpacityLabel.textContent = `${Math.round(Number(this.dom.editBgMediaOpacity.value) * 100)}%`;
+      }
+      this.applyInspectorEdit();
+    });
+    const rotationControls: Array<[HTMLInputElement | null, HTMLElement | null]> = [
+      [this.dom.editBgRotation, this.dom.editBgRotationLabel],
+      [this.dom.editHeadlineRotation, this.dom.editHeadlineRotationLabel],
+      [this.dom.editSublineRotation, this.dom.editSublineRotationLabel],
+      [this.dom.editMediaRotation, this.dom.editMediaRotationLabel],
+    ];
+    for (const [input, label] of rotationControls) {
+      input?.addEventListener("input", () => {
+        if (label) label.textContent = `${normalizeAngleDeg(input.value, 5)}°`;
+        this.applyInspectorEdit();
+      });
     }
 
     this.dom.btnAddMarker?.addEventListener("click", () => {
@@ -904,6 +1262,11 @@ class ShortMotionStudio {
         const parsed = JSON.parse(this.dom.jsonEditorTextarea?.value || "");
         this.script = validateAndNormalizeProjectScript(parsed);
         this.selectedMarkerId = this.script.markers[0].id;
+        this.currentTime = clamp(this.currentTime, 0, this.script.duration);
+        if (this.dom.fpsSelector) {
+          this.dom.fpsSelector.value = String(this.script.fps);
+        }
+        this.updateAspectRatioUI();
         this.syncWorkspace();
         this.closeJsonModal();
       } catch (err) {
@@ -917,10 +1280,40 @@ class ShortMotionStudio {
 
     const handleFiles = async (files: FileList | null) => {
       if (!files?.length) return;
-      await this.mediaManager.ingestFiles(files);
+      await this.mediaManager.ingestFiles(files, this.activeAssetFilter);
       this.refreshMediaLibraryUI();
       this.rebuildEngine();
     };
+
+    this.dom.btnUploadMedia?.addEventListener("click", () =>
+      this.dom.mediaFileInput?.click()
+    );
+    this.dom.btnUploadAudio?.addEventListener("click", () =>
+      this.dom.audioFileInput?.click()
+    );
+    this.dom.btnRefreshAssets?.addEventListener("click", () => {
+      void this.mediaManager.loadContainerAssets().then(() => {
+        this.refreshMediaLibraryUI();
+        this.rebuildEngine();
+      });
+    });
+    this.dom.assetFilterBar?.addEventListener("click", (e) => {
+      const btn = (e.target as HTMLElement | null)?.closest(
+        "[data-asset-filter]"
+      ) as HTMLButtonElement | null;
+      if (!btn) return;
+      const filter = (btn.dataset.assetFilter || "all") as AssetCategory;
+      this.activeAssetFilter = filter;
+      const allTabs =
+        this.dom.assetFilterBar?.querySelectorAll("[data-asset-filter]") ?? [];
+      allTabs.forEach((tab) => {
+        const el = tab as HTMLButtonElement;
+        const active = el.dataset.assetFilter === filter;
+        el.setAttribute("aria-selected", String(active));
+        el.className = active ? FILTER_ACTIVE_CLASS : FILTER_IDLE_CLASS;
+      });
+      this.refreshMediaLibraryUI();
+    });
 
     this.dom.mediaDropzone?.addEventListener("click", () =>
       this.dom.mediaFileInput?.click()
@@ -972,8 +1365,42 @@ class ShortMotionStudio {
       }
     });
 
+    this.dom.btnExportMenu?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const isHidden = this.dom.exportMenu?.classList.contains("hidden") ?? true;
+      this.setExportMenuOpen(isHidden);
+    });
+    document.addEventListener("click", (e) => {
+      const target = e.target as Node | null;
+      if (
+        this.dom.exportMenu &&
+        !this.dom.exportMenu.classList.contains("hidden") &&
+        !this.dom.exportMenu.contains(target) &&
+        !this.dom.btnExportMenu?.contains(target)
+      ) {
+        this.setExportMenuOpen(false);
+      }
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        this.setExportMenuOpen(false);
+      }
+    });
     this.dom.btnExportVideo?.addEventListener("click", () => {
+      this.setExportMenuOpen(false);
       void this.startOfflineExport();
+    });
+    this.dom.btnExportBundleZip?.addEventListener("click", () => {
+      this.setExportMenuOpen(false);
+      void exportProjectBundleZip(this.script, this.mediaManager).catch(() => {
+        if (this.dom.exportStatusDetail) {
+          this.dom.exportStatusDetail.textContent = "Unable to generate ZIP bundle.";
+        }
+      });
+    });
+    this.dom.btnExportJsonOnly?.addEventListener("click", () => {
+      this.setExportMenuOpen(false);
+      downloadProjectJsonOnly(this.script, this.mediaManager);
     });
     this.dom.btnCancelExport?.addEventListener("click", () => {
       this.exporter.cancel();
