@@ -114,7 +114,7 @@ export function computeActiveSceneState(
 
 export function computePortalMetrics(
   dt: number,
-  transitionDuration = 0.95
+  transitionDuration: number = 0.95
 ): PortalMetrics {
   const dur = Math.max(0.2, transitionDuration || 0.95);
   const u = clamp(dt / dur, 0, 1);
@@ -127,7 +127,7 @@ export function computePortalMetrics(
   };
 }
 
-export function normalizeAngleDeg(value: unknown, step = 5): number {
+export function normalizeAngleDeg(value: unknown, step: number = 5): number {
   const num = Number(value);
   if (!Number.isFinite(num)) return 0;
   const clamped = clamp(num, 0, 360);

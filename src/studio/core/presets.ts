@@ -472,7 +472,8 @@ export function validateAndNormalizeProjectScript(raw: unknown): ProjectScript {
     throw new Error("Project script must contain at least one scene marker.");
   }
 
-  const normalizedMarkers: SceneMarker[] = obj.markers.map((item, idx) => {
+  const normalizedMarkers: SceneMarker[] = obj.markers.map(
+    (item: unknown, idx: number) => {
     const m = (item && typeof item === "object" ? item : {}) as Record<
       string,
       unknown
@@ -514,6 +515,7 @@ export function validateAndNormalizeProjectScript(raw: unknown): ProjectScript {
         galleryMediaIds: Array.isArray(content.galleryMediaIds)
           ? content.galleryMediaIds.map(String).filter(Boolean)
           : [],
+        ...(content.mediaFrameless === true ? { mediaFrameless: true } : {}),
         bgMediaId: String(content.bgMediaId || ""),
         bgMediaOpacity: clampFinite(content.bgMediaOpacity, 0, 1, 0.75),
         sceneEffect: String(content.sceneEffect || "none"),
@@ -546,7 +548,9 @@ export function validateAndNormalizeProjectScript(raw: unknown): ProjectScript {
     };
   });
 
-  normalizedMarkers.sort((a, b) => a.startTime - b.startTime);
+  normalizedMarkers.sort(
+    (a: SceneMarker, b: SceneMarker) => a.startTime - b.startTime
+  );
 
   let maxEnd = 0;
   for (const marker of normalizedMarkers) {

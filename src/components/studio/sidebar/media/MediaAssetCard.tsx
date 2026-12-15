@@ -70,16 +70,29 @@ export default memo(function MediaAssetCard({ asset }: MediaAssetCardProps) {
             <>
               <button
                 type="button"
-                onClick={() => studioRuntime.applyAssetAsCardMedia(asset.id)}
-                className="px-2 py-0.5 text-2xs font-semibold bg-studio-elevated hover:bg-studio-hover text-slate-100 rounded border border-white/10 shrink-0 cursor-pointer"
+                onClick={() =>
+                  studioRuntime.applyAssetAsCardMedia(asset.id, false)
+                }
+                className="px-2 py-0.5 text-2xs font-semibold bg-studio-elevated hover:bg-studio-hover text-slate-100 rounded border border-white/10 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Card Media
               </button>
+              {asset.kind !== "procedural" && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    studioRuntime.applyAssetAsCardMedia(asset.id, true)
+                  }
+                  className="px-2 py-0.5 text-2xs font-semibold bg-studio-surface hover:bg-studio-elevated text-amber-300 rounded border border-amber-500/30 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  No Card
+                </button>
+              )}
               {(asset.kind === "image" || asset.kind === "video") && (
                 <button
                   type="button"
                   onClick={() => studioRuntime.applyAssetAsBgMedia(asset.id)}
-                  className="px-2 py-0.5 text-2xs font-semibold bg-studio-surface hover:bg-studio-elevated text-sky-300 rounded border border-sky-500/30 shrink-0 cursor-pointer"
+                  className="px-2 py-0.5 text-2xs font-semibold bg-studio-surface hover:bg-studio-elevated text-sky-300 rounded border border-sky-500/30 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   Set as Bg
                 </button>

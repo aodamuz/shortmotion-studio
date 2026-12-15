@@ -4,8 +4,12 @@ import {
   PARTICLE_STYLE_OPTIONS,
   SCENE_EFFECT_OPTIONS,
   SCENE_REACTIVITY_PRESETS,
+  type StudioOption,
 } from "@studio/core/options";
-import { useProjectStore } from "@studio/store/project-store";
+import {
+  type ProjectStoreState,
+  useProjectStore,
+} from "@studio/store/project-store";
 import { studioRuntime } from "@studio/studio-runtime";
 import type { SceneContent } from "@studio/types";
 import { InspectorAccordion, InspectorSelect } from "./InspectorControls";
@@ -13,13 +17,17 @@ import RangeField from "./RangeField";
 
 interface EffectsAudioSectionProps {
   content: SceneContent;
+  isOpen?: boolean;
+  onToggle?: () => void;
 }
 
 export default memo(function EffectsAudioSection({
   content,
+  isOpen,
+  onToggle,
 }: EffectsAudioSectionProps) {
   const globalAudioReactivity = useProjectStore(
-    (s) => s.script.audioReactivity
+    (s: ProjectStoreState) => s.script.audioReactivity
   );
 
   const fxIntensity = clampFinite(content.sceneEffectIntensity, 0, 2, 1);
@@ -36,7 +44,7 @@ export default memo(function EffectsAudioSection({
     if (
       sceneReactivityValue === "" ||
       SCENE_REACTIVITY_PRESETS.some(
-        (opt) => opt.value === sceneReactivityValue
+        (opt: StudioOption) => opt.value === sceneReactivityValue
       )
     ) {
       return SCENE_REACTIVITY_PRESETS;
@@ -49,14 +57,18 @@ export default memo(function EffectsAudioSection({
   }, [sceneReactivityValue]);
 
   return (
-    <InspectorAccordion title="4. Effects, Particles & Audio">
+    <InspectorAccordion
+      title="4. Effects, Particles & Audio"
+      isOpen={isOpen}
+      onToggle={onToggle}
+    >
       <div className="px-3 pb-3 pt-1 grid grid-cols-2 gap-2">
         <InspectorSelect
           label="Scene Overlay Effect"
           value={content.sceneEffect || "none"}
           options={SCENE_EFFECT_OPTIONS}
           colSpan2
-          onChange={(val) =>
+          onChange={(val: string) =>
             studioRuntime.updateSelectedMarker({
               content: { sceneEffect: val },
             })
@@ -71,7 +83,7 @@ export default memo(function EffectsAudioSection({
           max={2}
           step={0.1}
           colSpan2
-          onChange={(val) =>
+          onChange={(val: number) =>
             studioRuntime.updateSelectedMarker({
               content: { sceneEffectIntensity: val },
             })
@@ -82,7 +94,7 @@ export default memo(function EffectsAudioSection({
           label="Particles"
           value={content.particleStyle || "default"}
           options={PARTICLE_STYLE_OPTIONS}
-          onChange={(val) =>
+          onChange={(val: string) =>
             studioRuntime.updateSelectedMarker({
               content: { particleStyle: val },
             })
@@ -97,7 +109,7 @@ export default memo(function EffectsAudioSection({
           max={2}
           step={0.1}
           alignTop
-          onChange={(val) =>
+          onChange={(val: number) =>
             studioRuntime.updateSelectedMarker({
               content: { particleDensity: val },
             })
@@ -112,14 +124,14 @@ export default memo(function EffectsAudioSection({
           max={2}
           step={0.05}
           alignTop
-          onChange={(val) => studioRuntime.updateSelectedMarker({}, val)}
+          onChange={(val: number) => studioRuntime.updateSelectedMarker({}, val)}
         />
 
         <InspectorSelect
           label="Scene Reactivity"
           value={sceneReactivityValue}
           options={sceneReactivityOptions}
-          onChange={(raw) => {
+          onChange={(raw: string) => {
             if (raw === "") {
               studioRuntime.updateSelectedMarker({
                 content: { clearAudioReactivity: true },

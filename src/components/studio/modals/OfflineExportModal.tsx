@@ -1,8 +1,13 @@
-import { useProjectStore } from "@studio/store/project-store";
+import {
+  type ProjectStoreState,
+  useProjectStore,
+} from "@studio/store/project-store";
 import { studioRuntime } from "@studio/studio-runtime";
 
 export default function OfflineExportModal() {
-  const exportProgress = useProjectStore((s) => s.exportProgress);
+  const exportProgress = useProjectStore(
+    (s: ProjectStoreState) => s.exportProgress
+  );
 
   if (!exportProgress.open) return null;
 

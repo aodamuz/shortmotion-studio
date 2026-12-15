@@ -19,10 +19,10 @@ function wrapCoord(v: number, min: number, max: number): number {
 
 export function createParticleSeedBank(
   markers: SceneMarker[],
-  ambientCount = 110,
-  burstPerMarker = 42,
-  stageWidth = 1080,
-  stageHeight = 1920
+  ambientCount: number = 110,
+  burstPerMarker: number = 42,
+  stageWidth: number = 1080,
+  stageHeight: number = 1920
 ): ParticleSeedBank {
   const rng = mulberry32(20260916);
   const ambient: AmbientParticleSeed[] = [];
@@ -40,7 +40,7 @@ export function createParticleSeedBank(
     });
   }
 
-  const bursts: BurstSeed[] = markers.map((marker, m) => {
+  const bursts: BurstSeed[] = markers.map((marker: SceneMarker, m: number) => {
     const burstRng = mulberry32(9001 + m * 7919);
     const particles: BurstParticleSeed[] = [];
     for (let j = 0; j < burstPerMarker; j++) {
@@ -73,8 +73,8 @@ export function evaluateParticlesAtTime(
   bank: ParticleSeedBank,
   t: number,
   out?: ParticleFrame,
-  stageWidth = 1080,
-  stageHeight = 1920
+  stageWidth: number = 1080,
+  stageHeight: number = 1920
 ): ParticleFrame {
   const frame: ParticleFrame = out ?? { ambient: [], bursts: [] };
   const ambientOut = frame.ambient;

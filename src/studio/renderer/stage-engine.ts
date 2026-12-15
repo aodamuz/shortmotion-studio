@@ -263,7 +263,8 @@ export class StageEngine {
 
     this.masterTimeline.kill();
 
-    this.sceneInstances = script.markers.map((marker, idx) =>
+    this.sceneInstances = script.markers.map(
+      (marker: SceneMarker, idx: number) =>
       buildSceneInstance(
         marker,
         idx,
@@ -288,7 +289,7 @@ export class StageEngine {
     t: number,
     audio: EffectiveAudioSample,
     isExporting: boolean,
-    isPlaying = false
+    isPlaying: boolean = false
   ): ActiveSceneState | null {
     this.activeVideoIds.clear();
     this.masterTimeline.seek(t, false);
@@ -541,8 +542,8 @@ export class StageEngine {
   public syncMediaAnd25DAtTime(
     t: number,
     audio: EffectiveAudioSample,
-    isExporting = false,
-    isPlaying = false
+    isExporting: boolean = false,
+    isPlaying: boolean = false
   ): void {
     for (const rec of this.sceneInstances) {
       if (!rec.container.visible) continue;
@@ -568,9 +569,9 @@ export class StageEngine {
       let tiltRot =
         Math.sin(t * 1.4) * 0.036 + audio.mid * 0.022 * Math.sin(t * 5.5);
 
-      if (rec.mediaCard && rec.cardSpec) {
+      let popScale = 1;
+      if (rec.cardSpec) {
         const loadedGallery = rec.loadedGalleryIds;
-        let popScale = 1;
         if (loadedGallery.length > 0) {
           const slotIdx = resolveGallerySlotIndex(
             loadedGallery.length,
@@ -588,11 +589,18 @@ export class StageEngine {
           if (targetAsset?.texture && rec.activeGalleryId !== targetId) {
             rec.activeGalleryId = targetId;
             rec.mediaSprite.texture = targetAsset.texture;
-            const iW = rec.cardSpec.width - 20;
-            const iH = rec.cardSpec.height - 20;
             const nW = targetAsset.texture.width || 600;
             const nH = targetAsset.texture.height || 800;
-            rec.mediaBaseScale = Math.max(iW / nW, iH / nH);
+            if (rec.mediaCard) {
+              const iW = rec.cardSpec.width - 20;
+              const iH = rec.cardSpec.height - 20;
+              rec.mediaBaseScale = Math.max(iW / nW, iH / nH);
+            } else {
+              rec.mediaBaseScale = Math.min(
+                rec.cardSpec.width / nW,
+                rec.cardSpec.height / nH
+              );
+            }
             rec.mediaSprite.scale.set(rec.mediaBaseScale);
           }
 
@@ -614,6 +622,9 @@ export class StageEngine {
             tiltRot += (slotIdx % 2 === 0 ? -1 : 1) * (1 - p) * 0.06;
           }
         }
+      }
+
+      if (rec.mediaCard) {
         rec.mediaCard.y = floatY;
         rec.mediaCard.rotation = tiltRot;
         rec.mediaCard.scale.set(popScale * (1 + audio.bass * 0.042));
@@ -622,7 +633,7 @@ export class StageEngine {
         rec.mediaSprite.rotation = tiltRot;
         if (rec.mediaBaseScale) {
           rec.mediaSprite.scale.set(
-            rec.mediaBaseScale * (1 + audio.bass * 0.06)
+            rec.mediaBaseScale * popScale * (1 + audio.bass * 0.06)
           );
         }
       }

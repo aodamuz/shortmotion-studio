@@ -7,10 +7,14 @@ import RangeField from "./RangeField";
 
 interface TransformRotationSectionProps {
   content: SceneContent;
+  isOpen?: boolean;
+  onToggle?: () => void;
 }
 
 export default memo(function TransformRotationSection({
   content,
+  isOpen,
+  onToggle,
 }: TransformRotationSectionProps) {
   const headlineScale = clampFinite(content.headlineScale, 0.5, 1.8, 1);
   const mediaScale = clampFinite(content.mediaScale, 0.5, 1.8, 1);
@@ -24,7 +28,11 @@ export default memo(function TransformRotationSection({
   const mediaRot = normalizeAngleDeg(content.mediaRotation, 5);
 
   return (
-    <InspectorAccordion title="5. Transform & Rotation">
+    <InspectorAccordion
+      title="5. Transform & Rotation"
+      isOpen={isOpen}
+      onToggle={onToggle}
+    >
       <div className="px-3 pb-3 pt-1 grid grid-cols-2 gap-2.5">
         <RangeField
           label="Headline Scale"
@@ -33,7 +41,7 @@ export default memo(function TransformRotationSection({
           min={0.5}
           max={1.8}
           step={0.05}
-          onChange={(val) =>
+          onChange={(val: number) =>
             studioRuntime.updateSelectedMarker({
               content: { headlineScale: val },
             })
@@ -46,7 +54,7 @@ export default memo(function TransformRotationSection({
           min={0.5}
           max={1.8}
           step={0.05}
-          onChange={(val) =>
+          onChange={(val: number) =>
             studioRuntime.updateSelectedMarker({
               content: { mediaScale: val },
             })
@@ -59,7 +67,7 @@ export default memo(function TransformRotationSection({
           min={-400}
           max={400}
           step={10}
-          onChange={(val) =>
+          onChange={(val: number) =>
             studioRuntime.updateSelectedMarker({
               content: { headlineOffsetY: val },
             })
@@ -72,7 +80,7 @@ export default memo(function TransformRotationSection({
           min={-400}
           max={400}
           step={10}
-          onChange={(val) =>
+          onChange={(val: number) =>
             studioRuntime.updateSelectedMarker({
               content: { sublineOffsetY: val },
             })
@@ -86,7 +94,7 @@ export default memo(function TransformRotationSection({
           max={400}
           step={10}
           colSpan2
-          onChange={(val) =>
+          onChange={(val: number) =>
             studioRuntime.updateSelectedMarker({
               content: { mediaOffsetY: val },
             })
@@ -99,7 +107,7 @@ export default memo(function TransformRotationSection({
           min={0}
           max={360}
           step={5}
-          onChange={(val) =>
+          onChange={(val: number) =>
             studioRuntime.updateSelectedMarker({
               content: { bgRotation: normalizeAngleDeg(val, 5) },
             })
@@ -112,7 +120,7 @@ export default memo(function TransformRotationSection({
           min={0}
           max={360}
           step={5}
-          onChange={(val) =>
+          onChange={(val: number) =>
             studioRuntime.updateSelectedMarker({
               content: { headlineRotation: normalizeAngleDeg(val, 5) },
             })
@@ -125,7 +133,7 @@ export default memo(function TransformRotationSection({
           min={0}
           max={360}
           step={5}
-          onChange={(val) =>
+          onChange={(val: number) =>
             studioRuntime.updateSelectedMarker({
               content: { sublineRotation: normalizeAngleDeg(val, 5) },
             })
@@ -138,7 +146,7 @@ export default memo(function TransformRotationSection({
           min={0}
           max={360}
           step={5}
-          onChange={(val) =>
+          onChange={(val: number) =>
             studioRuntime.updateSelectedMarker({
               content: { mediaRotation: normalizeAngleDeg(val, 5) },
             })

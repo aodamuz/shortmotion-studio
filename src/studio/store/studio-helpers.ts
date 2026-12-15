@@ -37,7 +37,7 @@ export const PROCEDURAL_CORE_SUMMARY: MediaAssetSummary = {
 export function bundledEntriesToSummaries(
   entries: ReadonlyArray<BundledAssetEntry>
 ): MediaAssetSummary[] {
-  return entries.map((entry) => ({
+  return entries.map((entry: BundledAssetEntry) => ({
     id: entry.id,
     name: entry.name,
     fileName: entry.fileName,
@@ -101,7 +101,7 @@ export function resolveTextColorForScene(
 
 export function createNewSceneMarker(
   script: ProjectScript,
-  suffix = Date.now().toString().slice(-4)
+  suffix: string = Date.now().toString().slice(-4)
 ): SceneMarker {
   const last = script.markers[script.markers.length - 1];
   const newStart = last
@@ -152,7 +152,7 @@ export function updateMarkerInScript(
   patch: MarkerPatch,
   globalAudioReactivity?: number
 ): ProjectScript {
-  const nextMarkers = script.markers.map((marker) => {
+  const nextMarkers = script.markers.map((marker: SceneMarker) => {
     if (marker.id !== markerId) return marker;
 
     const nextType = patch.type ?? marker.type;
@@ -244,7 +244,7 @@ export function removeMarkerFromScript(
   markerId: string
 ): { script: ProjectScript; nextSelectedId: string } | null {
   if (script.markers.length <= 1) return null;
-  const remaining = script.markers.filter((m) => m.id !== markerId);
+  const remaining = script.markers.filter((m: SceneMarker) => m.id !== markerId);
   if (remaining.length === script.markers.length) return null;
   const normalized = validateAndNormalizeProjectScript({
     ...script,

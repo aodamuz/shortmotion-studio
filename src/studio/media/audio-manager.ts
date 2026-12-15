@@ -61,7 +61,10 @@ export class AudioManager {
     }
   }
 
-  public createAudioElement(url: string, loop = false): HTMLAudioElement {
+  public createAudioElement(
+    url: string,
+    loop: boolean = false
+  ): HTMLAudioElement {
     const audioEl = new Audio();
     audioEl.preload = "auto";
     audioEl.loop = loop;
@@ -132,7 +135,7 @@ export class AudioManager {
 
     // If Web Audio decoding failed, still wait briefly for HTMLAudioElement metadata
     if (!decoded) {
-      await new Promise<void>((resolve) => {
+      await new Promise<void>((resolve: () => void) => {
         if (audioEl.readyState >= 1) {
           resolve();
           return;

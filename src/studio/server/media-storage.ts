@@ -48,7 +48,7 @@ export function buildMediaPublicUrl(relFromRoot: string): string {
   const segments = relFromRoot
     .split("/")
     .filter(Boolean)
-    .map((seg) => encodeURIComponent(seg));
+    .map((seg: string) => encodeURIComponent(seg));
   return `/api/media/${segments.join("/")}`;
 }
 
@@ -63,7 +63,7 @@ function resolveCandidateMediaPath(
 ): MediaPathResolutionContext | null {
   if (!rawRelPath || rawRelPath.includes("\0")) return null;
 
-  const segments = rawRelPath.split("/").filter((s) => s.length > 0);
+  const segments = rawRelPath.split("/").filter((s: string) => s.length > 0);
   if (segments.length === 0) return null;
 
   const decodedSegments: string[] = [];
@@ -212,7 +212,7 @@ export async function listStoredMediaAssets(
     // storage root does not exist yet
   }
 
-  items.sort((a, b) =>
+  items.sort((a: BundledAssetEntry, b: BundledAssetEntry) =>
     a.category !== b.category
       ? a.category.localeCompare(b.category)
       : a.name.localeCompare(b.name)
@@ -348,7 +348,7 @@ export async function createMediaStreamResponse(
 export class MediaUploadValidationError extends Error {
   public readonly status: number;
 
-  constructor(message: string, status = 400) {
+  constructor(message: string, status: number = 400) {
     super(message);
     this.status = status;
   }

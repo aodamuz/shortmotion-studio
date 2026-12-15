@@ -1,5 +1,5 @@
 import { useStore } from "zustand";
-import { createStore } from "zustand/vanilla";
+import { createStore, type StoreApi } from "zustand/vanilla";
 import {
   createApparelPromoProjectScript,
   validateAndNormalizeProjectScript,
@@ -38,6 +38,7 @@ export interface ProjectStoreState {
   activePreset: PresetId;
   script: ProjectScript;
   selectedMarkerId: string;
+  inspectorOpen: boolean;
   sidebarTab: SidebarTab;
   activeAssetFilter: AssetCategory;
   assets: MediaAssetSummary[];
@@ -50,6 +51,7 @@ export interface ProjectStoreState {
   exportProgress: ExportProgressState;
   studioReady: boolean;
 
+  setInspectorOpen: (open: boolean) => void;
   setSidebarTab: (tab: SidebarTab) => void;
   setAssetFilter: (filter: AssetCategory) => void;
   setJsonModalOpen: (open: boolean) => void;
@@ -61,10 +63,12 @@ const initialScript = validateAndNormalizeProjectScript(
   createApparelPromoProjectScript()
 );
 
-export const projectStore = createStore<ProjectStoreState>()((set) => ({
+export const projectStore = createStore<ProjectStoreState>()(
+  (set: StoreApi<ProjectStoreState>["setState"]) => ({
   activePreset: "apparel",
   script: initialScript,
   selectedMarkerId: initialScript.markers[0].id,
+  inspectorOpen: false,
   sidebarTab: "markers",
   activeAssetFilter: "all",
   assets: [PROCEDURAL_CORE_SUMMARY],
@@ -86,11 +90,14 @@ export const projectStore = createStore<ProjectStoreState>()((set) => ({
   },
   studioReady: false,
 
-  setSidebarTab: (sidebarTab) => set({ sidebarTab }),
-  setAssetFilter: (activeAssetFilter) => set({ activeAssetFilter }),
-  setJsonModalOpen: (jsonModalOpen) => set({ jsonModalOpen }),
-  setExportMenuOpen: (exportMenuOpen) => set({ exportMenuOpen }),
-  setMediaUploadStatus: (mediaUploadStatus) => set({ mediaUploadStatus }),
+  setInspectorOpen: (inspectorOpen: boolean) => set({ inspectorOpen }),
+  setSidebarTab: (sidebarTab: SidebarTab) => set({ sidebarTab }),
+  setAssetFilter: (activeAssetFilter: AssetCategory) =>
+    set({ activeAssetFilter }),
+  setJsonModalOpen: (jsonModalOpen: boolean) => set({ jsonModalOpen }),
+  setExportMenuOpen: (exportMenuOpen: boolean) => set({ exportMenuOpen }),
+  setMediaUploadStatus: (mediaUploadStatus: MediaUploadStatusState | null) =>
+    set({ mediaUploadStatus }),
 }));
 
 export function useProjectStore<T>(
@@ -101,7 +108,8 @@ export function useProjectStore<T>(
 
 export function selectSelectedMarker(state: ProjectStoreState): SceneMarker {
   return (
-    state.script.markers.find((m) => m.id === state.selectedMarkerId) ??
-    state.script.markers[0]
+    state.script.markers.find(
+      (m: SceneMarker) => m.id === state.selectedMarkerId
+    ) ?? state.script.markers[0]
   );
 }

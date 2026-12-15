@@ -1,5 +1,8 @@
 import { createContext, useContext, useMemo } from "react";
-import { useProjectStore } from "@studio/store/project-store";
+import {
+  type ProjectStoreState,
+  useProjectStore,
+} from "@studio/store/project-store";
 import {
   bundledEntriesToSummaries,
   type MediaAssetSummary,
@@ -11,8 +14,10 @@ export const InitialAssetsContext = createContext<BundledAssetEntry[]>([]);
 
 export function useStudioAssets(): MediaAssetSummary[] {
   const initialAssets = useContext(InitialAssetsContext);
-  const storeAssets = useProjectStore((s) => s.assets);
-  const assetsHydrated = useProjectStore((s) => s.assetsHydrated);
+  const storeAssets = useProjectStore((s: ProjectStoreState) => s.assets);
+  const assetsHydrated = useProjectStore(
+    (s: ProjectStoreState) => s.assetsHydrated
+  );
 
   return useMemo(() => {
     if (!assetsHydrated && initialAssets.length > 0) {

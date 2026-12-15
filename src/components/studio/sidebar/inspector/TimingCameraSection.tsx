@@ -1,4 +1,10 @@
-import { memo, useEffect, useState } from "react";
+import {
+  type ChangeEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  memo,
+  useEffect,
+  useState,
+} from "react";
 import {
   CAMERA_RIG_OPTIONS,
   SCENE_TYPE_OPTIONS,
@@ -11,10 +17,14 @@ import { InspectorAccordion, InspectorSelect } from "./InspectorControls";
 
 interface TimingCameraSectionProps {
   marker: SceneMarker;
+  isOpen?: boolean;
+  onToggle?: () => void;
 }
 
 export default memo(function TimingCameraSection({
   marker,
+  isOpen,
+  onToggle,
 }: TimingCameraSectionProps) {
   const [labelDraft, setLabelDraft] = useState(marker.label);
   const [startDraft, setStartDraft] = useState(String(marker.startTime));
@@ -57,16 +67,23 @@ export default memo(function TimingCameraSection({
   };
 
   return (
-    <InspectorAccordion title="1. Timing & Camera" defaultOpen>
+    <InspectorAccordion
+      title="1. Timing & Camera"
+      isOpen={isOpen}
+      onToggle={onToggle}
+      defaultOpen
+    >
       <div className="px-3 pb-3 pt-1 grid grid-cols-2 gap-2">
         <label className="flex flex-col gap-1 col-span-2">
           <span className="text-slate-400">Label</span>
           <input
             type="text"
             value={labelDraft}
-            onChange={(e) => setLabelDraft(e.target.value)}
+            onChange={(e: ChangeEvent<HTMLInputElement>) =>
+              setLabelDraft(e.target.value)
+            }
             onBlur={commitLabel}
-            onKeyDown={(e) => {
+            onKeyDown={(e: ReactKeyboardEvent<HTMLInputElement>) => {
               if (e.key === "Enter") {
                 commitLabel();
               }
@@ -82,9 +99,11 @@ export default memo(function TimingCameraSection({
             step="0.05"
             min="0"
             value={startDraft}
-            onChange={(e) => setStartDraft(e.target.value)}
+            onChange={(e: ChangeEvent<HTMLInputElement>) =>
+              setStartDraft(e.target.value)
+            }
             onBlur={commitStart}
-            onKeyDown={(e) => {
+            onKeyDown={(e: ReactKeyboardEvent<HTMLInputElement>) => {
               if (e.key === "Enter") {
                 commitStart();
               }
@@ -100,9 +119,11 @@ export default memo(function TimingCameraSection({
             step="0.1"
             min="0.4"
             value={durationDraft}
-            onChange={(e) => setDurationDraft(e.target.value)}
+            onChange={(e: ChangeEvent<HTMLInputElement>) =>
+              setDurationDraft(e.target.value)
+            }
             onBlur={commitDuration}
-            onKeyDown={(e) => {
+            onKeyDown={(e: ReactKeyboardEvent<HTMLInputElement>) => {
               if (e.key === "Enter") {
                 commitDuration();
               }
@@ -116,14 +137,16 @@ export default memo(function TimingCameraSection({
           value={marker.type}
           options={SCENE_TYPE_OPTIONS}
           colSpan2
-          onChange={(val) => studioRuntime.updateSelectedMarker({ type: val })}
+          onChange={(val: string) =>
+            studioRuntime.updateSelectedMarker({ type: val })
+          }
         />
 
         <InspectorSelect
           label="Transition In"
           value={marker.transition}
           options={TRANSITION_OPTIONS}
-          onChange={(val) =>
+          onChange={(val: string) =>
             studioRuntime.updateSelectedMarker({ transition: val })
           }
         />
@@ -132,7 +155,7 @@ export default memo(function TimingCameraSection({
           label="Camera Rig"
           value={marker.camera}
           options={CAMERA_RIG_OPTIONS}
-          onChange={(val) =>
+          onChange={(val: string) =>
             studioRuntime.updateSelectedMarker({ camera: val })
           }
         />

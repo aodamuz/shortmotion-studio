@@ -242,8 +242,8 @@ void main() {
 `;
 
 export function createBackgroundShaderEngine(
-  width = 360,
-  height = 640
+  width: number = 360,
+  height: number = 640
 ): BackgroundShaderEngine {
   let curW = Math.max(1, Math.round(width));
   let curH = Math.max(1, Math.round(height));

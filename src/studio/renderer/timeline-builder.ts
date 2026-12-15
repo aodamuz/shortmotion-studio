@@ -1,7 +1,9 @@
+import type * as PIXI from "pixi.js";
 import gsap from "gsap";
 import { ExpoScaleEase } from "gsap/EasePack";
 import type {
   CameraState,
+  KineticUnit,
   SceneMarker,
   SceneRenderInstance,
 } from "@studio/types";
@@ -340,7 +342,7 @@ function applySceneTransition(
       prevInst.container,
       start,
       wipeDur,
-      (u) => {
+      (u: number) => {
         const rad = Math.max(18, Math.hypot(CX, CY) * 1.18 * u);
         portalMask.clear();
         portalMask.circle(CX, CY, rad).fill({ color: 0xffffff, alpha: 1 });
@@ -359,7 +361,7 @@ function applySceneTransition(
       prevInst.container,
       start,
       wipeDur,
-      (u) => {
+      (u: number) => {
         const s = Math.max(24, Math.hypot(CX, CY) * 1.45 * u);
         portalMask.clear();
         portalMask
@@ -681,7 +683,7 @@ function applyHeadlineKinetic(
   const step = marker.content.splitMode === "chars" ? 0.028 : 0.12;
   const style = marker.content.kineticStyle || "slam";
 
-  headlineObj.units.forEach((u, uIdx) => {
+  headlineObj.units.forEach((u: KineticUnit, uIdx: number) => {
     const delay = st + 0.02 + uIdx * step;
     const targetX = u.node.x;
     const targetY = u.node.y;
@@ -939,7 +941,7 @@ export function buildMasterTimeline(
     0
   );
 
-  instances.forEach((inst, idx) => {
+  instances.forEach((inst: SceneRenderInstance, idx: number) => {
     const prevInst = idx > 0 ? instances[idx - 1] : null;
     if (idx === 0) {
       tl.set(
@@ -982,7 +984,7 @@ export function buildMasterTimeline(
 
     applyHeadlineKinetic(tl, inst);
 
-    inst.sublineObj.nodes.forEach((row, rIdx) => {
+    inst.sublineObj.nodes.forEach((row: PIXI.Container, rIdx: number) => {
       const targetY = row.y;
       tl.set(row, { alpha: 0, y: targetY + 45 }, 0);
       tl.set(row.scale, { x: 0.85, y: 0.85 }, 0);

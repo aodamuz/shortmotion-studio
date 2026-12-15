@@ -87,7 +87,7 @@ export function computeBandEnergiesFromSamples(
   sampleRate: number,
   precomputedRanges?: Array<[number, number]>,
   outBins?: Float32Array | number[],
-  outOffset = 0
+  outOffset: number = 0
 ): BandEnergies {
   const n = frameSamples.length;
   const useScratch = n === FFT_SIZE;
@@ -338,8 +338,8 @@ export function evaluateAudioAtTime(
 }
 
 export function generateDemoBeatPCM(
-  durationSec = 12,
-  sampleRate = 22050
+  durationSec: number = 12,
+  sampleRate: number = 22050
 ): DemoBeatPCM {
   const dur = Math.max(1, Number(durationSec) || 12);
   const sr = Math.max(8000, Number(sampleRate) || 22050);

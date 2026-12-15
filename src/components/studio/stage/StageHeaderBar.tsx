@@ -1,7 +1,13 @@
 import { memo } from "react";
 import { getStageDimensions } from "@studio/core/math";
-import { usePlaybackStore } from "@studio/store/playback-store";
-import { useProjectStore } from "@studio/store/project-store";
+import {
+  type PlaybackStoreState,
+  usePlaybackStore,
+} from "@studio/store/playback-store";
+import {
+  type ProjectStoreState,
+  useProjectStore,
+} from "@studio/store/project-store";
 import { studioRuntime } from "@studio/studio-runtime";
 
 const ASPECT_BASE_CLASS =
@@ -10,7 +16,9 @@ const ASPECT_ACTIVE_CLASS = `${ASPECT_BASE_CLASS}bg-studio-elevated text-white`;
 const ASPECT_IDLE_CLASS = `${ASPECT_BASE_CLASS}text-slate-400 hover:text-white`;
 
 const ActiveSceneIndicator = memo(function ActiveSceneIndicator() {
-  const activeSceneLabel = usePlaybackStore((s) => s.activeSceneLabel);
+  const activeSceneLabel = usePlaybackStore(
+    (s: PlaybackStoreState) => s.activeSceneLabel
+  );
   return (
     <span className="font-medium text-slate-200 truncate">
       {activeSceneLabel}
@@ -19,8 +27,10 @@ const ActiveSceneIndicator = memo(function ActiveSceneIndicator() {
 });
 
 const StageErrorBanner = memo(function StageErrorBanner() {
-  const status = useProjectStore((s) => s.mediaUploadStatus);
-  const setStatus = useProjectStore((s) => s.setMediaUploadStatus);
+  const status = useProjectStore((s: ProjectStoreState) => s.mediaUploadStatus);
+  const setStatus = useProjectStore(
+    (s: ProjectStoreState) => s.setMediaUploadStatus
+  );
 
   if (!status?.isError) return null;
 
@@ -43,8 +53,12 @@ const StageErrorBanner = memo(function StageErrorBanner() {
 });
 
 export default function StageHeaderBar() {
-  const aspectRatio = useProjectStore((s) => s.script.aspectRatio);
-  const duration = useProjectStore((s) => s.script.duration);
+  const aspectRatio = useProjectStore(
+    (s: ProjectStoreState) => s.script.aspectRatio
+  );
+  const duration = useProjectStore(
+    (s: ProjectStoreState) => s.script.duration
+  );
   const dims = getStageDimensions(aspectRatio);
   const isWide = dims.aspectRatio === "16:9";
 

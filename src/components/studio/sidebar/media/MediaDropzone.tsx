@@ -1,9 +1,22 @@
-import { memo, useEffect, useRef, useState } from "react";
-import { useProjectStore } from "@studio/store/project-store";
+import {
+  type ChangeEvent,
+  type DragEvent as ReactDragEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  memo,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import {
+  type ProjectStoreState,
+  useProjectStore,
+} from "@studio/store/project-store";
 import { studioRuntime } from "@studio/studio-runtime";
 
 export default memo(function MediaDropzone() {
-  const mediaUploadStatus = useProjectStore((s) => s.mediaUploadStatus);
+  const mediaUploadStatus = useProjectStore(
+    (s: ProjectStoreState) => s.mediaUploadStatus
+  );
   const [isDragOver, setIsDragOver] = useState(false);
 
   const dropzoneRef = useRef<HTMLDivElement>(null);
@@ -62,19 +75,19 @@ export default memo(function MediaDropzone() {
         role="button"
         aria-label="Drop images, videos, or audio files here, or click to upload"
         onClick={() => fileInputRef.current?.click()}
-        onKeyDown={(e) => {
+        onKeyDown={(e: ReactKeyboardEvent<HTMLDivElement>) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
             fileInputRef.current?.click();
           }
         }}
-        onDragOver={(e) => {
+        onDragOver={(e: ReactDragEvent<HTMLDivElement>) => {
           e.preventDefault();
           if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
           setIsDragOver(true);
         }}
         onDragLeave={() => setIsDragOver(false)}
-        onDrop={(e) => {
+        onDrop={(e: ReactDragEvent<HTMLDivElement>) => {
           e.preventDefault();
           setIsDragOver(false);
           void studioRuntime.ingestMediaFiles(e.dataTransfer?.files ?? null);
@@ -99,7 +112,7 @@ export default memo(function MediaDropzone() {
         accept="image/*,video/*,audio/*,.mp3,.wav,.m4a,.ogg,.aac,.flac,.mov,.m4v,.webm,.mp4,.webp,.avif"
         multiple
         className="hidden"
-        onChange={(e) => {
+        onChange={(e: ChangeEvent<HTMLInputElement>) => {
           void studioRuntime.ingestMediaFiles(e.target.files);
           e.target.value = "";
         }}

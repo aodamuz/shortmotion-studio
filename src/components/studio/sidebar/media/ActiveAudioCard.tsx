@@ -1,9 +1,12 @@
-import { memo, useRef } from "react";
-import { useProjectStore } from "@studio/store/project-store";
+import { type ChangeEvent, memo, useRef } from "react";
+import {
+  type ProjectStoreState,
+  useProjectStore,
+} from "@studio/store/project-store";
 import { studioRuntime } from "@studio/studio-runtime";
 
 export default memo(function ActiveAudioCard() {
-  const audioStatus = useProjectStore((s) => s.audioStatus);
+  const audioStatus = useProjectStore((s: ProjectStoreState) => s.audioStatus);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   return (
@@ -51,7 +54,7 @@ export default memo(function ActiveAudioCard() {
         type="file"
         accept="audio/*,.mp3,.wav,.m4a,.ogg,.aac,.flac"
         className="hidden"
-        onChange={(e) => {
+        onChange={(e: ChangeEvent<HTMLInputElement>) => {
           const file = e.target.files?.[0];
           if (file) {
             void studioRuntime.uploadAudioFile(file);

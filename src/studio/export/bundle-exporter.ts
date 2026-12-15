@@ -94,9 +94,13 @@ export async function exportProjectBundleZip(
     "",
     "Contenido incluido:",
     "- project.json (rutas limpias de servidor /api/media/... sin URLs temporales)",
-    ...includedPaths.map((p) => `- ${p}`),
+    ...includedPaths.map((p: string) => `- ${p}`),
     ...(missingIds.length > 0
-      ? ["", "Referencias no encontradas al exportar:", ...missingIds.map((id) => `- ${id}`)]
+      ? [
+          "",
+          "Referencias no encontradas al exportar:",
+          ...missingIds.map((id: string) => `- ${id}`),
+        ]
       : []),
     "",
     "Cómo restaurar en tu proyecto Astro (modo server):",

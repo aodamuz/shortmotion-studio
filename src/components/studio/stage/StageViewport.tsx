@@ -1,10 +1,15 @@
 import { useEffect, useRef } from "react";
-import { useProjectStore } from "@studio/store/project-store";
+import {
+  type ProjectStoreState,
+  useProjectStore,
+} from "@studio/store/project-store";
 import { studioRuntime } from "@studio/studio-runtime";
 
 export default function StageViewport() {
-  const aspectRatio = useProjectStore((s) => s.script.aspectRatio);
-  const studioReady = useProjectStore((s) => s.studioReady);
+  const aspectRatio = useProjectStore(
+    (s: ProjectStoreState) => s.script.aspectRatio
+  );
+  const studioReady = useProjectStore((s: ProjectStoreState) => s.studioReady);
   const viewportRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {

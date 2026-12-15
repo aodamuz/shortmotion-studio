@@ -92,7 +92,7 @@ export const BG_WORLD_OPTIONS: StudioOption<BackgroundWorld>[] = [
 ];
 
 export const VALID_BG_WORLD_SET = new Set<BackgroundWorld>(
-  BG_WORLD_OPTIONS.map((o) => o.value)
+  BG_WORLD_OPTIONS.map((o: StudioOption<BackgroundWorld>) => o.value)
 );
 
 export const SCENE_EFFECT_OPTIONS: StudioOption<SceneEffectOverlay>[] = [

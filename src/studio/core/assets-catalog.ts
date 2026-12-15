@@ -3,6 +3,7 @@ import type {
   BundledAssetEntry,
   MediaAsset,
   ProjectScript,
+  SceneMarker,
 } from "@studio/types";
 
 export const KNOWN_ASSET_DIRECTORIES: ReadonlyArray<
@@ -90,7 +91,7 @@ export function formatAssetDisplayName(fileName: string): string {
   if (!cleaned) return fileName;
   return cleaned
     .split(" ")
-    .map((word) =>
+    .map((word: string) =>
       word.length > 0 ? word[0].toUpperCase() + word.slice(1) : word
     )
     .join(" ");
@@ -112,7 +113,7 @@ export function buildBundledAssetId(category: string, fileName: string): string 
 export function matchesAssetCategoryFilter(
   category: AssetCategory,
   filter: AssetCategory,
-  isUploaded = false
+  isUploaded: boolean = false
 ): boolean {
   if (filter === "all") return true;
   if (filter === "uploaded") {
@@ -254,7 +255,7 @@ export function sanitizeScriptForPortableJson(
     ...(audioPath ? { audioPath } : {}),
     ...(Object.keys(assetPaths).length > 0 ? { assetPaths } : {}),
     palette: { ...script.palette },
-    markers: script.markers.map((m) => ({
+    markers: script.markers.map((m: SceneMarker) => ({
       ...m,
       content: {
         ...m.content,

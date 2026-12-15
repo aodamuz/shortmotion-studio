@@ -1,12 +1,21 @@
-import { useEffect, useRef } from "react";
-import { useProjectStore } from "@studio/store/project-store";
+import { type ChangeEvent, useEffect, useRef } from "react";
+import {
+  type ProjectStoreState,
+  useProjectStore,
+} from "@studio/store/project-store";
 import { studioRuntime } from "@studio/studio-runtime";
 
 export default function HeaderExportControls() {
-  const fps = useProjectStore((s) => s.script.fps);
-  const exportModeLabel = useProjectStore((s) => s.exportModeLabel);
-  const exportMenuOpen = useProjectStore((s) => s.exportMenuOpen);
-  const setExportMenuOpen = useProjectStore((s) => s.setExportMenuOpen);
+  const fps = useProjectStore((s: ProjectStoreState) => s.script.fps);
+  const exportModeLabel = useProjectStore(
+    (s: ProjectStoreState) => s.exportModeLabel
+  );
+  const exportMenuOpen = useProjectStore(
+    (s: ProjectStoreState) => s.exportMenuOpen
+  );
+  const setExportMenuOpen = useProjectStore(
+    (s: ProjectStoreState) => s.setExportMenuOpen
+  );
 
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -46,7 +55,7 @@ export default function HeaderExportControls() {
         id="fps-selector"
         aria-label="Export Frame Rate"
         value={String(fps)}
-        onChange={(e) =>
+        onChange={(e: ChangeEvent<HTMLSelectElement>) =>
           studioRuntime.setFps(Number(e.target.value) === 60 ? 60 : 30)
         }
         className="bg-studio-surface border border-white/10 rounded-md px-2 py-1 text-xs font-mono text-slate-200 focus:outline-none focus:ring-2 focus:ring-studio-accent whitespace-nowrap shrink-0 cursor-pointer"

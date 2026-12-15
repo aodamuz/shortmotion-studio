@@ -15,7 +15,8 @@ import { AudioManager } from "@studio/media/audio-manager";
 import { MediaManager } from "@studio/media/media-manager";
 import { requiresEngineRebuild, StageEngine } from "@studio/renderer/stage-engine";
 import { playbackStore } from "@studio/store/playback-store";
-import { projectStore } from "@studio/store/project-store";
+import type { PlaybackStoreState } from "@studio/store/playback-store";
+import { projectStore, type ProjectStoreState } from "@studio/store/project-store";
 import {
   addMarkerToScript,
   formatActiveSceneLabel,
@@ -30,6 +31,7 @@ import type {
   EffectiveAudioSample,
   PresetId,
   ProjectScript,
+  SceneMarker,
   SidebarTab,
   VideoAspectRatio,
 } from "@studio/types";
@@ -164,6 +166,7 @@ class StudioRuntime {
       activePreset: preset,
       script: nextScript,
       selectedMarkerId: nextScript.markers[0].id,
+      inspectorOpen: false,
     });
     this.rebuildEngine(0);
     if (preset === "apparel") {
@@ -173,9 +176,12 @@ class StudioRuntime {
     }
   }
 
-  public selectMarker(markerId: string, seekIfStopped = false): void {
+  public selectMarker(
+    markerId: string,
+    seekIfStopped: boolean = false
+  ): void {
     const { script } = projectStore.getState();
-    const marker = script.markers.find((m) => m.id === markerId);
+    const marker = script.markers.find((m: SceneMarker) => m.id === markerId);
     if (!marker) return;
     projectStore.setState({ selectedMarkerId: markerId });
     if (seekIfStopped && !playbackStore.getState().isPlaying) {
@@ -183,6 +189,43 @@ class StudioRuntime {
         marker.startTime + Math.min(0.65, marker.duration * 0.3)
       );
     }
+  }
+
+  public openSceneInspector(markerId?: string): void {
+    const { script, selectedMarkerId } = projectStore.getState();
+    const targetId = markerId ?? selectedMarkerId;
+    const marker =
+      script.markers.find((m: SceneMarker) => m.id === targetId) ??
+      script.markers[0];
+    if (!marker) return;
+    projectStore.setState({
+      sidebarTab: "markers",
+      selectedMarkerId: marker.id,
+      inspectorOpen: true,
+    });
+    if (!playbackStore.getState().isPlaying) {
+      this.renderAtTime(
+        marker.startTime + Math.min(0.65, marker.duration * 0.3)
+      );
+    }
+  }
+
+  public closeSceneInspector(): void {
+    projectStore.setState({ inspectorOpen: false });
+  }
+
+  public stepSelectedMarker(delta: -1 | 1): void {
+    const { script, selectedMarkerId } = projectStore.getState();
+    if (script.markers.length <= 1) return;
+    const idx = Math.max(
+      0,
+      script.markers.findIndex((m: SceneMarker) => m.id === selectedMarkerId)
+    );
+    const nextIdx =
+      (idx + delta + script.markers.length) % script.markers.length;
+    const nextMarker = script.markers[nextIdx];
+    if (!nextMarker) return;
+    this.selectMarker(nextMarker.id, true);
   }
 
   public updateSelectedMarker(
@@ -212,7 +255,7 @@ class StudioRuntime {
       0,
       Math.max(0, script.duration - 0.4)
     );
-    const nextMarkers = script.markers.map((m) =>
+    const nextMarkers = script.markers.map((m: SceneMarker) =>
       m.id === markerId ? { ...m, startTime: clampedStart } : m
     );
     projectStore.setState({
@@ -234,6 +277,7 @@ class StudioRuntime {
     projectStore.setState({
       script: nextScript,
       selectedMarkerId: newMarker.id,
+      inspectorOpen: true,
     });
     this.rebuildEngine(newMarker.startTime + 0.1);
   }
@@ -253,7 +297,9 @@ class StudioRuntime {
     this.pause();
     const { script } = projectStore.getState();
     const portalScene =
-      script.markers.find((m) => m.transition === "portal-x1000") ||
+      script.markers.find(
+        (m: SceneMarker) => m.transition === "portal-x1000"
+      ) ||
       script.markers[2] ||
       script.markers[0];
     if (!portalScene) return;
@@ -271,7 +317,7 @@ class StudioRuntime {
     rawJson: string
   ): { ok: true } | { ok: false; error: string } {
     try {
-      const parsed = JSON.parse(rawJson);
+      const parsed: unknown = JSON.parse(rawJson);
       const nextScript = validateAndNormalizeProjectScript(parsed);
       const nextTime = clamp(
         playbackStore.getState().currentTime,
@@ -293,9 +339,14 @@ class StudioRuntime {
     }
   }
 
-  public applyAssetAsCardMedia(assetId: string): void {
+  public applyAssetAsCardMedia(assetId: string, frameless?: boolean): void {
     this.jumpToSelectedMarkerIfOutside();
-    this.updateSelectedMarker({ content: { mediaId: assetId } });
+    this.updateSelectedMarker({
+      content: {
+        mediaId: assetId,
+        ...(frameless !== undefined ? { mediaFrameless: frameless } : {}),
+      },
+    });
     this.switchSidebarTab("markers");
   }
 
@@ -309,7 +360,7 @@ class StudioRuntime {
     const { script, selectedMarkerId } = projectStore.getState();
     const { isPlaying, currentTime } = playbackStore.getState();
     const marker =
-      script.markers.find((m) => m.id === selectedMarkerId) ??
+      script.markers.find((m: SceneMarker) => m.id === selectedMarkerId) ??
       script.markers[0];
     if (
       marker &&
@@ -408,7 +459,10 @@ class StudioRuntime {
     return st.buffer?.duration ?? st.bank?.duration ?? 0;
   }
 
-  private syncAudioElementToTime(t: number, ensurePlay = false): void {
+  private syncAudioElementToTime(
+    t: number,
+    ensurePlay: boolean = false
+  ): void {
     const audioEl = this.audioManager.state.element;
     if (!audioEl) return;
     const audioDur = this.getAudioDuration();
@@ -442,7 +496,9 @@ class StudioRuntime {
     playbackStore.setState({ isPlaying: true, currentTime: startTime });
 
     this.syncAudioElementToTime(startTime, true);
-    this.rafId = window.requestAnimationFrame((now) => this.playbackStep(now));
+    this.rafId = window.requestAnimationFrame((now: number) =>
+      this.playbackStep(now)
+    );
   }
 
   public pause(): void {
@@ -471,7 +527,9 @@ class StudioRuntime {
   }
 
   public toggleLoop(): void {
-    playbackStore.setState((s) => ({ loopEnabled: !s.loopEnabled }));
+    playbackStore.setState((s: PlaybackStoreState) => ({
+      loopEnabled: !s.loopEnabled,
+    }));
   }
 
   public scrubToRatio(ratio: number): void {
@@ -490,7 +548,7 @@ class StudioRuntime {
   private updateAudioStatus(
     text: string,
     hasAudio: boolean,
-    skipRender = false
+    skipRender: boolean = false
   ): void {
     projectStore.setState({
       audioStatus: { text, hasAudio },
@@ -521,7 +579,7 @@ class StudioRuntime {
     fileName: string,
     displayName: string,
     relativePath?: string,
-    skipRender = false
+    skipRender: boolean = false
   ): Promise<boolean> {
     projectStore.setState({
       audioStatus: {
@@ -554,7 +612,7 @@ class StudioRuntime {
     return true;
   }
 
-  public async loadInitialAudio(skipRender = false): Promise<void> {
+  public async loadInitialAudio(skipRender: boolean = false): Promise<void> {
     const bundledAudio = this.mediaManager.getBundledAudio();
     if (bundledAudio.length > 0) {
       const first = bundledAudio[0];
@@ -571,7 +629,9 @@ class StudioRuntime {
     await this.loadBundledPromoAudio(skipRender);
   }
 
-  private async loadBundledPromoAudio(skipRender = false): Promise<void> {
+  private async loadBundledPromoAudio(
+    skipRender: boolean = false
+  ): Promise<void> {
     const { script } = projectStore.getState();
     projectStore.setState({
       audioStatus: {
@@ -690,11 +750,11 @@ class StudioRuntime {
     });
 
     const audioFiles = arr.filter(
-      (f) =>
+      (f: File) =>
         f.type.startsWith("audio/") ||
         /\.(mp3|wav|m4a|ogg|aac|flac)$/i.test(f.name)
     );
-    const nonAudioFiles = arr.filter((f) => !audioFiles.includes(f));
+    const nonAudioFiles = arr.filter((f: File) => !audioFiles.includes(f));
     const addedIds: string[] = [];
 
     if (nonAudioFiles.length > 0) {
@@ -718,7 +778,7 @@ class StudioRuntime {
 
     if (addedIds.length > 0) {
       const currentFilter = projectStore.getState().activeAssetFilter;
-      const anyVisibleInFilter = addedIds.some((id) => {
+      const anyVisibleInFilter = addedIds.some((id: string) => {
         const a = this.mediaManager.get(id);
         return a
           ? matchesAssetCategoryFilter(
@@ -765,7 +825,13 @@ class StudioRuntime {
     const fps: 30 | 60 = script.fps === 60 ? 60 : 30;
 
     await this.exporter.exportProject(script, fps, {
-      onStart: (useMp4, targetFps, totalFrames, width, height) => {
+      onStart: (
+        useMp4: boolean,
+        targetFps: 30 | 60,
+        totalFrames: number,
+        width: number,
+        height: number
+      ) => {
         projectStore.setState({
           exportProgress: {
             open: true,
@@ -779,8 +845,8 @@ class StudioRuntime {
           },
         });
       },
-      onProgress: (frame, totalFrames, pct) => {
-        projectStore.setState((s) => ({
+      onProgress: (frame: number, totalFrames: number, pct: number) => {
+        projectStore.setState((s: ProjectStoreState) => ({
           exportProgress: {
             ...s.exportProgress,
             frameCounter: `Frame ${frame} / ${totalFrames}`,
@@ -788,14 +854,14 @@ class StudioRuntime {
           },
         }));
       },
-      onError: (msg) => {
+      onError: (msg: string) => {
         projectStore.getState().setMediaUploadStatus({
           message: `Export error: ${msg}`,
           isError: true,
         });
       },
       onFinish: () => {
-        projectStore.setState((s) => ({
+        projectStore.setState((s: ProjectStoreState) => ({
           exportProgress: {
             ...s.exportProgress,
             open: false,
@@ -864,7 +930,9 @@ class StudioRuntime {
     }
 
     this.renderAtTime(nextT);
-    this.rafId = window.requestAnimationFrame((ts) => this.playbackStep(ts));
+    this.rafId = window.requestAnimationFrame((ts: number) =>
+      this.playbackStep(ts)
+    );
   }
 }
 

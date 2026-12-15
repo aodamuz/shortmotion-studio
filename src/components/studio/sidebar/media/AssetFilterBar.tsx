@@ -1,5 +1,8 @@
 import { memo } from "react";
-import { useProjectStore } from "@studio/store/project-store";
+import {
+  type ProjectStoreState,
+  useProjectStore,
+} from "@studio/store/project-store";
 import type { AssetCategory } from "@studio/types";
 
 const FILTER_OPTIONS: Array<{ id: AssetCategory; label: string }> = [
@@ -17,8 +20,12 @@ const FILTER_ACTIVE_CLASS = `${FILTER_BASE_CLASS}font-semibold bg-studio-elevate
 const FILTER_IDLE_CLASS = `${FILTER_BASE_CLASS}font-medium text-slate-400 hover:text-white`;
 
 export default memo(function AssetFilterBar() {
-  const activeFilter = useProjectStore((s) => s.activeAssetFilter);
-  const setAssetFilter = useProjectStore((s) => s.setAssetFilter);
+  const activeFilter = useProjectStore(
+    (s: ProjectStoreState) => s.activeAssetFilter
+  );
+  const setAssetFilter = useProjectStore(
+    (s: ProjectStoreState) => s.setAssetFilter
+  );
 
   return (
     <div
@@ -26,7 +33,7 @@ export default memo(function AssetFilterBar() {
       aria-label="Filter assets by category"
       className="shrink-0 flex flex-wrap items-center gap-1"
     >
-      {FILTER_OPTIONS.map((opt) => {
+      {FILTER_OPTIONS.map((opt: { id: AssetCategory; label: string }) => {
         const active = activeFilter === opt.id;
         return (
           <button

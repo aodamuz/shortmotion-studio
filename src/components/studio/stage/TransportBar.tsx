@@ -1,6 +1,14 @@
 import { memo, useEffect } from "react";
-import { usePlaybackStore } from "@studio/store/playback-store";
-import { projectStore, useProjectStore } from "@studio/store/project-store";
+import {
+  playbackStore,
+  type PlaybackStoreState,
+  usePlaybackStore,
+} from "@studio/store/playback-store";
+import {
+  projectStore,
+  type ProjectStoreState,
+  useProjectStore,
+} from "@studio/store/project-store";
 import { formatTimecodeRange } from "@studio/store/studio-helpers";
 import { studioRuntime } from "@studio/studio-runtime";
 
@@ -10,8 +18,12 @@ const LOOP_ON_CLASS = `${LOOP_BASE_CLASS}bg-studio-elevated text-studio-accent b
 const LOOP_OFF_CLASS = `${LOOP_BASE_CLASS}bg-studio-surface text-slate-400 border-white/10`;
 
 const TimecodeDisplay = memo(function TimecodeDisplay() {
-  const duration = useProjectStore((s) => s.script.duration);
-  const currentTime = usePlaybackStore((s) => s.currentTime);
+  const duration = useProjectStore(
+    (s: ProjectStoreState) => s.script.duration
+  );
+  const currentTime = usePlaybackStore(
+    (s: PlaybackStoreState) => s.currentTime
+  );
 
   return (
     <div className="font-mono text-xs sm:text-sm text-slate-100 tabular-nums tracking-tight whitespace-nowrap">
@@ -31,8 +43,10 @@ function isInteractiveElement(target: EventTarget | null): boolean {
 }
 
 export default function TransportBar() {
-  const isPlaying = usePlaybackStore((s) => s.isPlaying);
-  const loopEnabled = usePlaybackStore((s) => s.loopEnabled);
+  const isPlaying = usePlaybackStore((s: PlaybackStoreState) => s.isPlaying);
+  const loopEnabled = usePlaybackStore(
+    (s: PlaybackStoreState) => s.loopEnabled
+  );
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {

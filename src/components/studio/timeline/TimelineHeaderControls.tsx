@@ -1,12 +1,18 @@
 import { memo } from "react";
-import { usePlaybackStore } from "@studio/store/playback-store";
-import { useProjectStore } from "@studio/store/project-store";
+import {
+  type PlaybackStoreState,
+  usePlaybackStore,
+} from "@studio/store/playback-store";
+import {
+  type ProjectStoreState,
+  useProjectStore,
+} from "@studio/store/project-store";
 import { studioRuntime } from "@studio/studio-runtime";
 
 const AudioSpectrumMeters = memo(function AudioSpectrumMeters() {
-  const bassPct = usePlaybackStore((s) => s.bassPct);
-  const midPct = usePlaybackStore((s) => s.midPct);
-  const highPct = usePlaybackStore((s) => s.highPct);
+  const bassPct = usePlaybackStore((s: PlaybackStoreState) => s.bassPct);
+  const midPct = usePlaybackStore((s: PlaybackStoreState) => s.midPct);
+  const highPct = usePlaybackStore((s: PlaybackStoreState) => s.highPct);
 
   return (
     <div
@@ -39,7 +45,7 @@ const AudioSpectrumMeters = memo(function AudioSpectrumMeters() {
 });
 
 const MuteButton = memo(function MuteButton() {
-  const isMuted = usePlaybackStore((s) => s.isMuted);
+  const isMuted = usePlaybackStore((s: PlaybackStoreState) => s.isMuted);
   return (
     <button
       type="button"
@@ -53,7 +59,9 @@ const MuteButton = memo(function MuteButton() {
 });
 
 export default function TimelineHeaderControls() {
-  const duration = useProjectStore((s) => s.script.duration);
+  const duration = useProjectStore(
+    (s: ProjectStoreState) => s.script.duration
+  );
 
   return (
     <div className="flex items-center gap-4 shrink-0">

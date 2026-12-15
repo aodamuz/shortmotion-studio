@@ -1,10 +1,19 @@
-import { useEffect, useRef, useState } from "react";
-import { useProjectStore } from "@studio/store/project-store";
+import {
+  type ChangeEvent,
+  type MouseEvent as ReactMouseEvent,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import {
+  type ProjectStoreState,
+  useProjectStore,
+} from "@studio/store/project-store";
 import { studioRuntime } from "@studio/studio-runtime";
 
 export default function JsonEditorModal() {
-  const open = useProjectStore((s) => s.jsonModalOpen);
-  const setOpen = useProjectStore((s) => s.setJsonModalOpen);
+  const open = useProjectStore((s: ProjectStoreState) => s.jsonModalOpen);
+  const setOpen = useProjectStore((s: ProjectStoreState) => s.setJsonModalOpen);
 
   const [jsonText, setJsonText] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -52,7 +61,7 @@ export default function JsonEditorModal() {
       role="dialog"
       aria-modal="true"
       aria-labelledby="modal-json-title"
-      onClick={(e) => {
+      onClick={(e: ReactMouseEvent<HTMLDivElement>) => {
         if (e.target === e.currentTarget) {
           setOpen(false);
         }
@@ -88,7 +97,9 @@ export default function JsonEditorModal() {
             aria-label="Project script JSON"
             spellCheck={false}
             value={jsonText}
-            onChange={(e) => setJsonText(e.target.value)}
+            onChange={(e: ChangeEvent<HTMLTextAreaElement>) =>
+              setJsonText(e.target.value)
+            }
             className="flex-1 min-h-json-editor w-full bg-studio-bg border border-white/10 rounded-lg p-3 font-mono text-xs text-slate-200 focus:outline-none focus:border-studio-accent resize-none"
           />
           {errorMessage && (

@@ -147,6 +147,7 @@ export interface SceneContent {
   gridMode: string;
   mediaId: string;
   galleryMediaIds: string[];
+  mediaFrameless?: boolean;
   bgMediaId?: string;
   bgMediaOpacity?: number;
   sceneEffect?: SceneEffectOverlay | string;

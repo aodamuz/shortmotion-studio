@@ -1,7 +1,21 @@
-import { memo, useEffect, useMemo, useRef, type MouseEvent as ReactMouseEvent } from "react";
+import {
+  type ChangeEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  memo,
+  type MouseEvent as ReactMouseEvent,
+  useEffect,
+  useMemo,
+  useRef,
+} from "react";
 import { clamp, computeRulerStep } from "@studio/core/math";
-import { usePlaybackStore } from "@studio/store/playback-store";
-import { useProjectStore } from "@studio/store/project-store";
+import {
+  type PlaybackStoreState,
+  usePlaybackStore,
+} from "@studio/store/playback-store";
+import {
+  type ProjectStoreState,
+  useProjectStore,
+} from "@studio/store/project-store";
 import { studioRuntime } from "@studio/studio-runtime";
 import type { SceneMarker } from "@studio/types";
 
@@ -22,7 +36,7 @@ const TimelineRuler = memo(function TimelineRuler({
 
   return (
     <div className="h-7 border-b border-white/10 bg-studio-bar relative shrink-0">
-      {ticks.map((sec) => (
+      {ticks.map((sec: number) => (
         <div
           key={sec}
           className="absolute top-0 bottom-0 border-l border-white/15 pl-1 text-2xs font-mono tabular-nums text-slate-400 flex items-center pointer-events-none"
@@ -59,8 +73,11 @@ const TimelineMarkerChip = memo(function TimelineMarkerChip({
       role="button"
       tabIndex={0}
       aria-label={`Marker ${marker.label} at ${marker.startTime.toFixed(2)} seconds`}
-      onMouseDown={(e) => onStartDrag(e, marker)}
-      onKeyDown={(e) => {
+      onMouseDown={(e: ReactMouseEvent<HTMLDivElement>) =>
+        onStartDrag(e, marker)
+      }
+      onDoubleClick={() => studioRuntime.openSceneInspector(marker.id)}
+      onKeyDown={(e: ReactKeyboardEvent<HTMLDivElement>) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           studioRuntime.selectMarker(marker.id, true);
@@ -101,9 +118,13 @@ const TimelineMarkerChip = memo(function TimelineMarkerChip({
 });
 
 const TimelineMarkersTrack = memo(function TimelineMarkersTrack() {
-  const markers = useProjectStore((s) => s.script.markers);
-  const duration = useProjectStore((s) => s.script.duration);
-  const selectedMarkerId = useProjectStore((s) => s.selectedMarkerId);
+  const markers = useProjectStore((s: ProjectStoreState) => s.script.markers);
+  const duration = useProjectStore(
+    (s: ProjectStoreState) => s.script.duration
+  );
+  const selectedMarkerId = useProjectStore(
+    (s: ProjectStoreState) => s.selectedMarkerId
+  );
   const trackRef = useRef<HTMLDivElement>(null);
 
   const total = Math.max(1, duration);
@@ -159,7 +180,7 @@ const TimelineMarkersTrack = memo(function TimelineMarkersTrack() {
       ref={trackRef}
       className="h-14 border-b border-white/10 bg-studio-track relative shrink-0"
     >
-      {markers.map((m, idx) => (
+      {markers.map((m: SceneMarker, idx: number) => (
         <TimelineMarkerChip
           key={m.id}
           marker={m}
@@ -174,7 +195,9 @@ const TimelineMarkersTrack = memo(function TimelineMarkersTrack() {
 });
 
 const WaveformTrack = memo(function WaveformTrack() {
-  const hasAudio = useProjectStore((s) => s.audioStatus.hasAudio);
+  const hasAudio = useProjectStore(
+    (s: ProjectStoreState) => s.audioStatus.hasAudio
+  );
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const audioInputRef = useRef<HTMLInputElement>(null);
 
@@ -219,7 +242,7 @@ const WaveformTrack = memo(function WaveformTrack() {
             type="file"
             accept="audio/*,.mp3,.wav,.m4a,.ogg,.aac,.flac"
             className="hidden"
-            onChange={(e) => {
+            onChange={(e: ChangeEvent<HTMLInputElement>) => {
               const file = e.target.files?.[0];
               if (file) {
                 void studioRuntime.uploadAudioFile(file);
@@ -234,8 +257,12 @@ const WaveformTrack = memo(function WaveformTrack() {
 });
 
 const TimelinePlayhead = memo(function TimelinePlayhead() {
-  const currentTime = usePlaybackStore((s) => s.currentTime);
-  const duration = useProjectStore((s) => s.script.duration);
+  const currentTime = usePlaybackStore(
+    (s: PlaybackStoreState) => s.currentTime
+  );
+  const duration = useProjectStore(
+    (s: ProjectStoreState) => s.script.duration
+  );
   const pct = clamp((currentTime / Math.max(0.01, duration)) * 100, 0, 100);
 
   return (
@@ -249,7 +276,9 @@ const TimelinePlayhead = memo(function TimelinePlayhead() {
 });
 
 export default function TimelineTracks() {
-  const duration = useProjectStore((s) => s.script.duration);
+  const duration = useProjectStore(
+    (s: ProjectStoreState) => s.script.duration
+  );
   const areaRef = useRef<HTMLDivElement>(null);
 
   const handleAreaMouseDown = (ev: ReactMouseEvent<HTMLDivElement>) => {

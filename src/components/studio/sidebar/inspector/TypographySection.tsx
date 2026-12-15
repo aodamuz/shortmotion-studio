@@ -1,4 +1,10 @@
-import { memo, useEffect, useState } from "react";
+import {
+  type ChangeEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  memo,
+  useEffect,
+  useState,
+} from "react";
 import {
   HIGHLIGHT_STYLE_OPTIONS,
   KINETIC_STYLE_OPTIONS,
@@ -11,11 +17,15 @@ import { InspectorAccordion, InspectorSelect } from "./InspectorControls";
 interface TypographySectionProps {
   markerId: string;
   content: SceneContent;
+  isOpen?: boolean;
+  onToggle?: () => void;
 }
 
 export default memo(function TypographySection({
   markerId,
   content,
+  isOpen,
+  onToggle,
 }: TypographySectionProps) {
   const [headlineDraft, setHeadlineDraft] = useState(content.headline || "");
   const [sublineDraft, setSublineDraft] = useState(content.subline || "");
@@ -43,7 +53,12 @@ export default memo(function TypographySection({
   };
 
   return (
-    <InspectorAccordion title="2. Text & Typography" defaultOpen>
+    <InspectorAccordion
+      title="2. Text & Typography"
+      isOpen={isOpen}
+      onToggle={onToggle}
+      defaultOpen
+    >
       <div className="px-3 pb-3 pt-1 grid grid-cols-2 gap-2">
         <label className="flex flex-col gap-1 col-span-2">
           <span className="text-slate-400">
@@ -52,9 +67,11 @@ export default memo(function TypographySection({
           <input
             type="text"
             value={headlineDraft}
-            onChange={(e) => setHeadlineDraft(e.target.value)}
+            onChange={(e: ChangeEvent<HTMLInputElement>) =>
+              setHeadlineDraft(e.target.value)
+            }
             onBlur={commitHeadline}
-            onKeyDown={(e) => {
+            onKeyDown={(e: ReactKeyboardEvent<HTMLInputElement>) => {
               if (e.key === "Enter") commitHeadline();
             }}
             className="bg-studio-surface border border-white/10 rounded px-2.5 py-1.5 text-slate-100 focus:outline-none focus:border-studio-accent"
@@ -68,9 +85,11 @@ export default memo(function TypographySection({
           <input
             type="text"
             value={sublineDraft}
-            onChange={(e) => setSublineDraft(e.target.value)}
+            onChange={(e: ChangeEvent<HTMLInputElement>) =>
+              setSublineDraft(e.target.value)
+            }
             onBlur={commitSubline}
-            onKeyDown={(e) => {
+            onKeyDown={(e: ReactKeyboardEvent<HTMLInputElement>) => {
               if (e.key === "Enter") commitSubline();
             }}
             className="bg-studio-surface border border-white/10 rounded px-2.5 py-1.5 text-slate-100 focus:outline-none focus:border-studio-accent"
@@ -81,7 +100,7 @@ export default memo(function TypographySection({
           label="Text Effect"
           value={content.kineticStyle || "slam"}
           options={KINETIC_STYLE_OPTIONS}
-          onChange={(val) =>
+          onChange={(val: string) =>
             studioRuntime.updateSelectedMarker({
               content: { kineticStyle: val },
             })
@@ -92,7 +111,7 @@ export default memo(function TypographySection({
           label="Text Split"
           value={content.splitMode || "words"}
           options={SPLIT_MODE_OPTIONS}
-          onChange={(val) =>
+          onChange={(val: string) =>
             studioRuntime.updateSelectedMarker({
               content: { splitMode: val as SplitMode },
             })
@@ -104,7 +123,7 @@ export default memo(function TypographySection({
           value={content.highlightStyle || "pill"}
           options={HIGHLIGHT_STYLE_OPTIONS}
           colSpan2
-          onChange={(val) =>
+          onChange={(val: string) =>
             studioRuntime.updateSelectedMarker({
               content: { highlightStyle: val },
             })

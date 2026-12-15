@@ -1,3 +1,5 @@
+import type { ChangeEvent } from "react";
+
 interface RangeFieldProps {
   label: string;
   valueText: string;
@@ -35,7 +37,9 @@ export default function RangeField({
         max={max}
         step={step}
         value={value}
-        onChange={(e) => onChange(Number.parseFloat(e.target.value))}
+        onChange={(e: ChangeEvent<HTMLInputElement>) =>
+          onChange(Number.parseFloat(e.target.value))
+        }
         className={`w-full accent-studio-accent cursor-pointer ${
           alignTop ? "mt-1.5" : ""
         }`}

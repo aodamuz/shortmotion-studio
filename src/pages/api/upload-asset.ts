@@ -1,4 +1,4 @@
-import type { APIRoute } from "astro";
+import type { APIContext, APIRoute } from "astro";
 import {
   MAX_MEDIA_UPLOAD_BYTES,
   MediaUploadValidationError,
@@ -15,7 +15,7 @@ function jsonResponse(status: number, payload: unknown): Response {
   });
 }
 
-export const POST: APIRoute = async ({ request }) => {
+export const POST: APIRoute = async ({ request }: APIContext) => {
   try {
     const contentLengthHeader = request.headers.get("content-length");
     if (contentLengthHeader) {

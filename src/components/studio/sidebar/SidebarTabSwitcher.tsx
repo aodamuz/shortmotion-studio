@@ -1,4 +1,7 @@
-import { useProjectStore } from "@studio/store/project-store";
+import {
+  type ProjectStoreState,
+  useProjectStore,
+} from "@studio/store/project-store";
 import { studioRuntime } from "@studio/studio-runtime";
 
 const TAB_BASE_CLASS =
@@ -7,7 +10,7 @@ const TAB_ACTIVE_CLASS = `${TAB_BASE_CLASS}bg-studio-elevated text-white`;
 const TAB_IDLE_CLASS = `${TAB_BASE_CLASS}text-slate-400 hover:text-white`;
 
 export default function SidebarTabSwitcher() {
-  const sidebarTab = useProjectStore((s) => s.sidebarTab);
+  const sidebarTab = useProjectStore((s: ProjectStoreState) => s.sidebarTab);
   const isMarkers = sidebarTab === "markers";
 
   return (

@@ -25,8 +25,8 @@ export function renderVectorBackground(
   marker: SceneMarker,
   audio: EffectiveAudioSample,
   theme?: MarkerThemeColors,
-  stageWidth = 1080,
-  stageHeight = 1920
+  stageWidth: number = 1080,
+  stageHeight: number = 1920
 ): void {
   const W = stageWidth;
   const H = stageHeight;
@@ -489,9 +489,9 @@ export function renderSceneEffectOverlay(
   audio: EffectiveAudioSample,
   accentCol: number,
   secCol: number,
-  stageWidth = 1080,
-  stageHeight = 1920,
-  intensity = 1.0
+  stageWidth: number = 1080,
+  stageHeight: number = 1920,
+  intensity: number = 1.0
 ): void {
   const W = stageWidth;
   const H = stageHeight;
@@ -707,8 +707,8 @@ export function renderDeterministicParticles(
   fallbackMarker: SceneMarker,
   audio: EffectiveAudioSample,
   theme?: MarkerThemeColors,
-  stageWidth = 1080,
-  stageHeight = 1920
+  stageWidth: number = 1080,
+  stageHeight: number = 1920
 ): void {
   const CX = stageWidth * 0.5;
   const CY = stageHeight * 0.5;

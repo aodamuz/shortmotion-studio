@@ -169,7 +169,7 @@ export function buildSceneInstance(
   const mediaAsset = initialMediaId
     ? mediaManager.get(initialMediaId)
     : undefined;
-  const firstAvailableGalleryId = galleryIds.find((gid) =>
+  const firstAvailableGalleryId = galleryIds.find((gid: string) =>
     Boolean(mediaManager.get(gid))
   );
 
@@ -200,6 +200,7 @@ export function buildSceneInstance(
         ? mediaManager.get(firstAvailableGalleryId)
         : undefined);
     const isProcedural = primaryAsset?.kind === "procedural";
+    const isFrameless = !isProcedural && Boolean(marker.content.mediaFrameless);
 
     if (isProcedural) {
       mediaShadow = new PIXI.Graphics();
@@ -215,6 +216,25 @@ export function buildSceneInstance(
       const pW = mediaSprite.texture.width || 600;
       const pH = mediaSprite.texture.height || 600;
       mediaBaseScale = Math.min(maxDim / pW, maxDim / pH);
+      mediaSprite.scale.set(mediaBaseScale);
+      mediaInner.addChild(mediaSprite);
+    } else if (isFrameless) {
+      const maxW = isWide ? (isCta ? 440 : 540) : isCta ? 460 : 600;
+      const maxH = isWide ? (isCta ? 520 : 620) : isCta ? 580 : 720;
+      cardSpec = { width: maxW, height: maxH, pad: 0, galleryIds };
+
+      mediaShadow = new PIXI.Graphics();
+      mediaShadow
+        .ellipse(0, Math.round(maxH * 0.42), Math.round(maxW * 0.36), 30)
+        .fill({ color: 0x000000, alpha: 0.36 });
+      mediaInner.addChild(mediaShadow);
+
+      const initialTex = primaryAsset?.texture ?? PIXI.Texture.WHITE;
+      mediaSprite = new PIXI.Sprite(initialTex);
+      mediaSprite.anchor.set(0.5);
+      const natW = initialTex.width || 600;
+      const natH = initialTex.height || 600;
+      mediaBaseScale = Math.min(maxW / natW, maxH / natH);
       mediaSprite.scale.set(mediaBaseScale);
       mediaInner.addChild(mediaSprite);
     } else {
@@ -320,7 +340,7 @@ export function buildSceneInstance(
   sceneContainer.addChild(headlineObj.container);
   sceneContainer.addChild(sublineObj.container);
 
-  const loadedGalleryIds = galleryIds.filter((gid) =>
+  const loadedGalleryIds = galleryIds.filter((gid: string) =>
     Boolean(mediaManager.get(gid)?.texture)
   );
   const initialBadgeText = mediaBadgeText?.text ?? "";
@@ -428,6 +448,7 @@ export function requiresEngineRebuild(
       ((Boolean(ca.mediaId) || (ca.galleryMediaIds?.length ?? 0) > 0) &&
         ca.secondaryColor !== cb.secondaryColor) ||
       ca.mediaId !== cb.mediaId ||
+      Boolean(ca.mediaFrameless) !== Boolean(cb.mediaFrameless) ||
       !stringArraysEqual(ca.highlightWords || [], cb.highlightWords || []) ||
       !stringArraysEqual(ca.galleryMediaIds || [], cb.galleryMediaIds || [])
     ) {

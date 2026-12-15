@@ -14,6 +14,7 @@ import type {
   BundledAssetEntry,
   BundledAssetsManifest,
   MediaAsset,
+  MediaManifestItem,
 } from "@studio/types";
 
 export function resolveBundledAssetUrl(
@@ -154,7 +155,7 @@ export class MediaManager {
     file: File | null,
     meta?: { sizeBytes?: number; mtimeMs?: number; uploaded?: boolean }
   ): Promise<boolean> {
-    return new Promise((resolve) => {
+    return new Promise((resolve: (value: boolean) => void) => {
       const localObjectUrl = file ? URL.createObjectURL(file) : undefined;
       const loadSrc =
         localObjectUrl ?? appendCacheBust(url, meta?.mtimeMs);
@@ -211,7 +212,7 @@ export class MediaManager {
     file: File | null,
     meta?: { sizeBytes?: number; mtimeMs?: number; uploaded?: boolean }
   ): Promise<boolean> {
-    return new Promise((resolve) => {
+    return new Promise((resolve: (value: boolean) => void) => {
       const localObjectUrl = file ? URL.createObjectURL(file) : undefined;
       const loadSrc =
         localObjectUrl ?? appendCacheBust(url, meta?.mtimeMs);
@@ -321,7 +322,10 @@ export class MediaManager {
 
   private computeManifestSignature(items: BundledAssetEntry[]): string {
     return items
-      .map((item) => `${item.id}:${item.sizeBytes}:${item.mtimeMs ?? 0}:${item.url}`)
+      .map(
+        (item: BundledAssetEntry) =>
+          `${item.id}:${item.sizeBytes}:${item.mtimeMs ?? 0}:${item.url}`
+      )
       .join("|");
   }
 
@@ -350,7 +354,9 @@ export class MediaManager {
     items: BundledAssetEntry[],
     forceRefresh: boolean
   ): Promise<void> {
-    const manifestIds = new Set(items.map((item) => item.id));
+    const manifestIds = new Set(
+      items.map((item: BundledAssetEntry) => item.id)
+    );
     for (const [id, existing] of Array.from(this.assets.entries())) {
       if (id === "procedural-core") continue;
       if (existing.source === "container" && !manifestIds.has(id)) {
@@ -438,7 +444,7 @@ export class MediaManager {
   }
 
   public async loadContainerAssets(
-    forceRefresh = false
+    forceRefresh: boolean = false
   ): Promise<BundledAssetsManifest | null> {
     if (window.location.protocol === "file:") {
       await this.preloadApparelAssets();
@@ -508,7 +514,9 @@ export class MediaManager {
       mtimeMs: asset.mtimeMs,
       source: "container",
     };
-    const existingIdx = this.bundledAudioEntries.findIndex((e) => e.id === id);
+    const existingIdx = this.bundledAudioEntries.findIndex(
+      (e: BundledAssetEntry) => e.id === id
+    );
     if (existingIdx >= 0) {
       this.bundledAudioEntries[existingIdx] = entry;
     } else {
@@ -525,7 +533,7 @@ export class MediaManager {
     const addedIds: string[] = [];
     this.lastIngestErrors = [];
 
-    const tasks = Array.from(fileList).map(async (file) => {
+    const tasks = Array.from(fileList).map(async (file: File) => {
       const inferred = inferAssetKindFromExtension(file.name);
       const kind = file.type.startsWith("video/")
         ? "video"
@@ -624,7 +632,7 @@ export class MediaManager {
   public preloadApparelAssets(): Promise<void> {
     if (APPAREL_MEDIA_MANIFEST.length === 0) return Promise.resolve();
     return Promise.all(
-      APPAREL_MEDIA_MANIFEST.map((item) => {
+      APPAREL_MEDIA_MANIFEST.map((item: MediaManifestItem) => {
         const cleanFile = item.file.replace(/^images\//, "");
         return this.loadImageAsset(
           item.id,

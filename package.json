@@ -10,7 +10,10 @@
     "build": "astro build",
     "start": "node ./dist/server/entry.mjs",
     "preview": "astro preview --host 0.0.0.0 --port 3000",
-    "astro": "astro"
+    "astro": "astro",
+    "typecheck": "astro sync && tsc --noEmit",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
     "@astrojs/node": "^11.2.1",
@@ -27,5 +30,12 @@
     "react-dom": "^19.3.1",
     "tailwindcss": "^4.3.5",
     "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.2",
+    "jsdom": "^31.3.0",
+    "typescript": "5.9.3",
+    "vitest": "^5.1.2"
   }
 }

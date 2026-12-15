@@ -12,7 +12,7 @@ export function createKineticHeadline(marker: SceneMarker): KineticHeadlineObj {
   const content = marker.content;
   const lines = String(content.headline || "MOTION").split("|");
   const highlightSet = new Set(
-    (content.highlightWords || []).map((w) => w.trim().toUpperCase())
+    (content.highlightWords || []).map((w: string) => w.trim().toUpperCase())
   );
 
   const textColorInt = hexToInt(content.textColor || "#FFFFFF");
@@ -30,7 +30,7 @@ export function createKineticHeadline(marker: SceneMarker): KineticHeadlineObj {
   const totalHeight = lines.length * lineHeight;
   const units: KineticUnit[] = [];
 
-  lines.forEach((lineText, lineIdx) => {
+  lines.forEach((lineText: string, lineIdx: number) => {
     const lineContainer = new PIXI.Container();
     lineContainer.y = -totalHeight / 2 + lineIdx * lineHeight + lineHeight / 2;
 
@@ -51,7 +51,7 @@ export function createKineticHeadline(marker: SceneMarker): KineticHeadlineObj {
     const tokens = lineText.trim().split(/\s+/).filter(Boolean);
     let cursorX = 0;
 
-    tokens.forEach((word, wIdx) => {
+    tokens.forEach((word: string, wIdx: number) => {
       const cleanWord = word
         .replace(/[^A-Z0-9ÁÉÍÓÚÜÑ$%-]/gi, "")
         .toUpperCase();
@@ -182,13 +182,13 @@ export function createSublineGroup(marker: SceneMarker): SublineGroupObj {
   const content = marker.content;
   const items = String(content.subline || "")
     .split(",")
-    .map((s) => s.trim())
+    .map((s: string) => s.trim())
     .filter(Boolean);
   const accentColorInt = hexToInt(content.accentColor || "#FF4D2E");
   const textColorInt = hexToInt(content.textColor || "#FFFFFF");
   const nodes: PIXI.Container[] = [];
 
-  items.forEach((label, idx) => {
+  items.forEach((label: string, idx: number) => {
     const row = new PIXI.Container();
     const isPrimaryCta = marker.type === "cta-closer" && idx === 0;
     const text = new PIXI.Text({

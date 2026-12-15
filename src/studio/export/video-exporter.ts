@@ -52,7 +52,7 @@ function seekVideoDeterministically(
   videoEl: HTMLVideoElement,
   targetTime: number
 ): Promise<void> {
-  return new Promise((resolve) => {
+  return new Promise((resolve: () => void) => {
     if (!videoEl || videoEl.readyState < 1) {
       resolve();
       return;
@@ -210,8 +210,11 @@ export class VideoExporter {
           fastStart: "in-memory",
         });
         encoder = new VideoEncoder({
-          output: (chunk, meta) => muxer?.addVideoChunk(chunk, meta),
-          error: (err) => {
+          output: (
+            chunk: EncodedVideoChunk,
+            meta?: EncodedVideoChunkMetadata
+          ) => muxer?.addVideoChunk(chunk, meta),
+          error: (err: DOMException) => {
             encoderError = err instanceof Error ? err : new Error(String(err));
           },
         });
@@ -249,7 +252,7 @@ export class VideoExporter {
 
         if (useMp4 && encoder) {
           while (encoder.encodeQueueSize > 4 && !this.cancelled && !encoderError) {
-            await new Promise((r) => window.setTimeout(r, 8));
+            await new Promise<void>((r: () => void) => window.setTimeout(r, 8));
           }
           if (encoderError) throw encoderError;
           if (this.cancelled) break;
@@ -268,7 +271,7 @@ export class VideoExporter {
         const pct = Math.round(((frame + 1) / totalFrames) * 100);
         callbacks.onProgress(frame + 1, totalFrames, pct);
         if (frame % 4 === 0 || frame + 1 === totalFrames) {
-          await new Promise((r) => window.setTimeout(r, 0));
+          await new Promise<void>((r: () => void) => window.setTimeout(r, 0));
         }
       }
 

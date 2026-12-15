@@ -1,17 +1,23 @@
 import { memo, useMemo } from "react";
 import { matchesAssetCategoryFilter } from "@studio/core/assets-catalog";
-import { useProjectStore } from "@studio/store/project-store";
+import {
+  type ProjectStoreState,
+  useProjectStore,
+} from "@studio/store/project-store";
+import type { MediaAssetSummary } from "@studio/store/studio-helpers";
 import { useStudioAssets } from "../useStudioAssets";
 import AssetFilterBar from "./AssetFilterBar";
 import MediaAssetCard from "./MediaAssetCard";
 
 export default memo(function MediaLibraryList() {
   const assets = useStudioAssets();
-  const activeAssetFilter = useProjectStore((s) => s.activeAssetFilter);
+  const activeAssetFilter = useProjectStore(
+    (s: ProjectStoreState) => s.activeAssetFilter
+  );
 
   const filteredAssets = useMemo(
     () =>
-      assets.filter((asset) =>
+      assets.filter((asset: MediaAssetSummary) =>
         matchesAssetCategoryFilter(
           asset.category,
           activeAssetFilter,
@@ -44,7 +50,7 @@ export default memo(function MediaLibraryList() {
                 : "No resources in this category."}
           </div>
         ) : (
-          filteredAssets.map((asset) => (
+          filteredAssets.map((asset: MediaAssetSummary) => (
             <MediaAssetCard key={asset.id} asset={asset} />
           ))
         )}
