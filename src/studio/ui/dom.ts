@@ -103,6 +103,7 @@ export function resolveDom(): StudioDomRefs {
     meterHigh: byId("meter-high"),
     mediaDropzone: byId("media-dropzone"),
     mediaFileInput: byId<HTMLInputElement>("media-file-input"),
+    mediaUploadStatus: byId("media-upload-status"),
     btnUploadMedia: byId<HTMLButtonElement>("btn-upload-media"),
     btnRefreshAssets: byId<HTMLButtonElement>("btn-refresh-assets"),
     assetFilterBar: byId("asset-filter-bar"),

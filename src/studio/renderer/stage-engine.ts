@@ -90,6 +90,9 @@ export class StageEngine {
   private masterTimeline: gsap.core.Timeline = gsap.timeline({ paused: true });
   private stageWidth = 1080;
   private stageHeight = 1920;
+  private onAsyncFrameReady: (() => void) | null = null;
+  private readonly activeVideoIds = new Set<string>();
+  private readonly pendingVideoSeekTargets = new Map<string, number>();
 
   private readonly camState: CameraState = {
     x: 540,
@@ -103,6 +106,10 @@ export class StageEngine {
 
   constructor(private readonly mediaManager: MediaManager) {
     registerGsapPlugins();
+  }
+
+  public setAsyncFrameReadyHandler(handler: (() => void) | null): void {
+    this.onAsyncFrameReady = handler;
   }
 
   public async init(viewportEl: HTMLElement): Promise<void> {
@@ -136,8 +143,8 @@ export class StageEngine {
     this.bgLayerContainer.addChild(this.bgShaderSprite);
 
     this.bgMediaSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
-    this.bgMediaSprite.anchor.set(0.5);
-    this.bgMediaSprite.position.set(540, 960);
+    this.bgMediaSprite.anchor.set(0.5, 0);
+    this.bgMediaSprite.position.set(540, 0);
     this.bgMediaSprite.visible = false;
     this.bgLayerContainer.addChild(this.bgMediaSprite);
 
@@ -198,7 +205,8 @@ export class StageEngine {
       this.bgShaderSprite.scale.set(shaderCover);
     }
     if (this.bgMediaSprite) {
-      this.bgMediaSprite.position.set(dims.cx, dims.cy);
+      this.bgMediaSprite.anchor.set(0.5, 0);
+      this.bgMediaSprite.position.set(dims.cx, 0);
       this.activeBgMediaId = "";
     }
     if (this.bgMediaScrim) {
@@ -229,6 +237,10 @@ export class StageEngine {
     }
     this.sceneInstances = [];
     this.activeBgMediaId = "";
+    if (this.bgMediaSprite) {
+      this.bgMediaSprite.texture = PIXI.Texture.EMPTY;
+      this.bgMediaSprite.visible = false;
+    }
     this.particleBank = createParticleSeedBank(script.markers, 110, 42, W, H);
 
     this.masterTimeline.kill();
@@ -1348,8 +1360,10 @@ export class StageEngine {
     script: ProjectScript,
     t: number,
     audio: EffectiveAudioSample,
-    isExporting: boolean
+    isExporting: boolean,
+    isPlaying = false
   ): ActiveSceneState | null {
+    this.activeVideoIds.clear();
     this.masterTimeline.seek(t, false);
     const activeState = computeActiveSceneState(script.markers, t);
     const activeIdx = activeState ? activeState.index : 0;
@@ -1413,7 +1427,7 @@ export class StageEngine {
       this.bgLayerContainer.scale.set(cover);
     }
 
-    this.syncBackgroundMedia(marker, t, isExporting);
+    this.syncBackgroundMedia(marker, t, isExporting, isPlaying);
 
     if (this.bgGraphics && this.bgAdditiveGraphics) {
       renderVectorBackground(
@@ -1428,7 +1442,11 @@ export class StageEngine {
       );
     }
 
-    this.syncMediaAnd25DAtTime(t, effAudio, isExporting);
+    this.syncMediaAnd25DAtTime(t, effAudio, isExporting, isPlaying);
+
+    if (!isExporting) {
+      this.mediaManager.pauseAllVideos(this.activeVideoIds);
+    }
 
     if (this.particleGraphics) {
       renderDeterministicParticles(
@@ -1467,10 +1485,95 @@ export class StageEngine {
     return activeState;
   }
 
+  private syncVideoElementForFrame(
+    asset: NonNullable<ReturnType<MediaManager["get"]>>,
+    dtInScene: number,
+    isPlaying: boolean,
+    isExporting: boolean
+  ): void {
+    if (
+      asset.kind !== "video" ||
+      !(asset.element instanceof HTMLVideoElement)
+    ) {
+      return;
+    }
+
+    this.activeVideoIds.add(asset.id);
+    const vid = asset.element;
+    vid.muted = true;
+    vid.loop = true;
+    vid.playsInline = true;
+
+    if (isExporting) {
+      if (!vid.paused) vid.pause();
+      if (vid.readyState >= 2) {
+        this.mediaManager.drawVideoFrame(asset);
+      }
+      return;
+    }
+
+    if (vid.readyState < 2) return;
+
+    const rawDur =
+      Number.isFinite(vid.duration) && vid.duration > 0
+        ? vid.duration
+        : asset.duration || 5;
+    const vDur = Math.max(0.1, rawDur);
+    const localT = ((dtInScene % vDur) + vDur) % vDur;
+
+    if (isPlaying) {
+      this.pendingVideoSeekTargets.delete(asset.id);
+      if (vid.paused) {
+        const diff = Math.abs(vid.currentTime - localT);
+        if (diff > 0.12 && diff < Math.max(0.2, vDur - 0.12)) {
+          vid.currentTime = localT;
+        }
+        vid.play().catch(() => {});
+      } else {
+        const diff = Math.abs(vid.currentTime - localT);
+        if (diff > 0.45 && diff < Math.max(0.5, vDur - 0.45)) {
+          vid.currentTime = localT;
+        }
+      }
+      if (!vid.seeking) {
+        this.mediaManager.drawVideoFrame(asset);
+      }
+      return;
+    }
+
+    // Paused / scrubbing mode
+    if (!vid.paused) {
+      vid.pause();
+    }
+    const clampedTarget = Math.min(localT, Math.max(0, vDur - 0.02));
+    const diff = Math.abs(vid.currentTime - clampedTarget);
+    if (diff > 0.04) {
+      const pending = this.pendingVideoSeekTargets.get(asset.id);
+      if (
+        !vid.seeking ||
+        pending === undefined ||
+        Math.abs(pending - clampedTarget) > 0.08
+      ) {
+        this.pendingVideoSeekTargets.set(asset.id, clampedTarget);
+        const onSeeked = () => {
+          vid.removeEventListener("seeked", onSeeked);
+          this.pendingVideoSeekTargets.delete(asset.id);
+          this.mediaManager.drawVideoFrame(asset);
+          this.onAsyncFrameReady?.();
+        };
+        vid.addEventListener("seeked", onSeeked, { once: true });
+        vid.currentTime = clampedTarget;
+      }
+    } else if (!vid.seeking) {
+      this.mediaManager.drawVideoFrame(asset);
+    }
+  }
+
   private syncBackgroundMedia(
     marker: SceneMarker,
     t: number,
-    isExporting: boolean
+    isExporting: boolean,
+    isPlaying: boolean
   ): void {
     if (!this.bgMediaSprite || !this.bgMediaScrim) return;
     const bgId = marker.content.bgMediaId || "";
@@ -1482,14 +1585,31 @@ export class StageEngine {
       return;
     }
 
-    if (this.activeBgMediaId !== bgId) {
+    const dt = Math.max(0, t - marker.startTime);
+    this.syncVideoElementForFrame(asset, dt, isPlaying, isExporting);
+
+    if (
+      this.activeBgMediaId !== bgId ||
+      this.bgMediaSprite.texture !== asset.texture
+    ) {
       this.activeBgMediaId = bgId;
       this.bgMediaSprite.texture = asset.texture;
-      const nW = asset.texture.width || this.stageWidth;
-      const nH = asset.texture.height || this.stageHeight;
-      const coverScale = Math.max(this.stageWidth / nW, this.stageHeight / nH);
-      this.bgMediaSprite.scale.set(coverScale);
     }
+
+    // Enforce cover top-center alignment & uniform aspect-preserving scale
+    const nW = Math.max(
+      1,
+      asset.texture.source?.pixelWidth || asset.texture.width || this.stageWidth
+    );
+    const nH = Math.max(
+      1,
+      asset.texture.source?.pixelHeight || asset.texture.height || this.stageHeight
+    );
+    const coverScale = Math.max(this.stageWidth / nW, this.stageHeight / nH);
+    this.bgMediaSprite.anchor.set(0.5, 0);
+    this.bgMediaSprite.position.set(this.stageWidth * 0.5, 0);
+    this.bgMediaSprite.rotation = 0;
+    this.bgMediaSprite.scale.set(coverScale);
 
     const opacity =
       typeof marker.content.bgMediaOpacity === "number"
@@ -1499,28 +1619,13 @@ export class StageEngine {
     this.bgMediaSprite.visible = opacity > 0.01;
     this.bgMediaScrim.visible = opacity > 0.01;
     this.bgMediaScrim.alpha = Math.min(0.65, opacity * 0.55);
-
-    if (
-      !isExporting &&
-      asset.kind === "video" &&
-      asset.element instanceof HTMLVideoElement &&
-      asset.element.readyState >= 2
-    ) {
-      const vid = asset.element;
-      const vDur = Math.max(0.1, vid.duration || 5);
-      const dt = Math.max(0, t - marker.startTime);
-      const localT = dt % vDur;
-      if (Math.abs(vid.currentTime - localT) > 0.03) {
-        vid.currentTime = localT;
-      }
-      this.mediaManager.drawVideoFrame(asset);
-    }
   }
 
   public syncMediaAnd25DAtTime(
     t: number,
     audio: EffectiveAudioSample,
-    isExporting = false
+    isExporting = false,
+    isPlaying = false
   ): void {
     for (const rec of this.sceneInstances) {
       if (!rec.container.visible) continue;
@@ -1609,23 +1714,11 @@ export class StageEngine {
         rec.mediaHalo.scale.set(1 + 0.04 * Math.sin(t * 3.1) + audio.bass * 0.11);
       }
 
-      if (!isExporting) {
-        const activeAsset = this.mediaManager.get(
-          rec.activeGalleryId || rec.marker.content.mediaId
-        );
-        if (
-          activeAsset?.kind === "video" &&
-          activeAsset.element instanceof HTMLVideoElement &&
-          activeAsset.element.readyState >= 2
-        ) {
-          const vid = activeAsset.element;
-          const vDur = Math.max(0.1, vid.duration || 5);
-          const localT = dt % vDur;
-          if (Math.abs(vid.currentTime - localT) > 0.03) {
-            vid.currentTime = localT;
-          }
-          this.mediaManager.drawVideoFrame(activeAsset);
-        }
+      const activeAsset = this.mediaManager.get(
+        rec.activeGalleryId || rec.marker.content.mediaId
+      );
+      if (activeAsset?.kind === "video") {
+        this.syncVideoElementForFrame(activeAsset, dt, isPlaying, isExporting);
       }
     }
   }

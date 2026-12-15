@@ -111,9 +111,13 @@ export function buildBundledAssetId(category: string, fileName: string): string 
 
 export function matchesAssetCategoryFilter(
   category: AssetCategory,
-  filter: AssetCategory
+  filter: AssetCategory,
+  isUploaded = false
 ): boolean {
   if (filter === "all") return true;
+  if (filter === "uploaded") {
+    return Boolean(isUploaded) || category === "uploaded";
+  }
   return category === filter;
 }
 

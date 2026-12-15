@@ -86,14 +86,19 @@
       <p class="text-2xs text-slate-400 mt-0.5">
         Audio files are automatically applied as the active track
       </p>
-      <input
-        id="media-file-input"
-        type="file"
-        accept="image/*,video/*,audio/*,.mp3,.wav,.m4a,.ogg,.aac,.flac"
-        multiple
-        class="hidden"
-      />
     </div>
+    <input
+      id="media-file-input"
+      type="file"
+      accept="image/*,video/*,audio/*,.mp3,.wav,.m4a,.ogg,.aac,.flac,.mov,.m4v,.webm,.mp4,.webp,.avif"
+      multiple
+      class="hidden"
+    />
+    <p
+      id="media-upload-status"
+      aria-live="polite"
+      class="hidden text-2xs rounded px-2 py-1 border border-white/10 bg-studio-surface text-slate-300 truncate"
+    ></p>
   </div>
 
   <!-- 3. Organized Asset Library -->

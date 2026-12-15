@@ -48,6 +48,7 @@ function scanDirectoryRecursive(
       url,
       relativePath: `assets/${relFromAssets}`,
       sizeBytes: stat.size,
+      mtimeMs: Math.round(stat.mtimeMs),
       source: "container",
     });
   }

@@ -121,6 +121,7 @@ export interface BundledAssetEntry {
   url: string;
   relativePath?: string;
   sizeBytes: number;
+  mtimeMs?: number;
   source: "container";
 }
 
@@ -212,7 +213,11 @@ export interface MediaAsset {
   category: Exclude<AssetCategory, "all">;
   source: AssetSource;
   url: string;
+  objectUrl?: string;
   relativePath?: string;
+  sizeBytes?: number;
+  mtimeMs?: number;
+  uploaded?: boolean;
   file?: File | null;
   element: HTMLImageElement | HTMLVideoElement | null;
   canvas?: HTMLCanvasElement | null;
@@ -541,6 +546,7 @@ export interface StudioDomRefs {
   meterHigh: HTMLElement | null;
   mediaDropzone: HTMLElement | null;
   mediaFileInput: HTMLInputElement | null;
+  mediaUploadStatus: HTMLElement | null;
   btnUploadMedia: HTMLButtonElement | null;
   btnRefreshAssets: HTMLButtonElement | null;
   assetFilterBar: HTMLElement | null;

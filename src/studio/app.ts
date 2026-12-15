@@ -114,6 +114,11 @@ class ShortMotionStudio {
     this.syncWorkspace(false);
 
     await this.stageEngine.init(this.dom.stageViewport);
+    this.stageEngine.setAsyncFrameReadyHandler(() => {
+      if (!this.isPlaying && !this.exporter.isExporting) {
+        this.renderAtTime(this.currentTime);
+      }
+    });
 
     await this.mediaManager.loadContainerAssets();
     await this.loadInitialAudio(true);
@@ -121,7 +126,17 @@ class ShortMotionStudio {
     this.refreshMediaLibraryUI();
     this.currentTime = 0.45;
     this.rebuildEngine();
+    window.addEventListener("focus", () => {
+      void this.syncContainerAssetsIfChanged();
+    });
     document.body.setAttribute("data-studio-ready", "true");
+  }
+
+  private async syncContainerAssetsIfChanged(): Promise<void> {
+    const changed = await this.mediaManager.syncContainerAssetsIfChanged();
+    if (!changed) return;
+    this.refreshMediaLibraryUI();
+    this.rebuildEngine();
   }
 
   private setAspectRatio(ratio: VideoAspectRatio): void {
@@ -187,7 +202,8 @@ class ShortMotionStudio {
       this.script,
       this.currentTime,
       audio,
-      this.exporter.isExporting
+      this.exporter.isExporting,
+      this.isPlaying
     );
     this.updateTransportUI(activeState, audio);
   }
@@ -879,6 +895,31 @@ class ShortMotionStudio {
     this.updateAudioUI("Silent deterministic mode active", false);
   }
 
+  private setMediaUploadStatus(message: string, isError = false): void {
+    const el = this.dom.mediaUploadStatus;
+    if (!el) return;
+    if (!message) {
+      el.textContent = "";
+      el.classList.add("hidden");
+      return;
+    }
+    el.textContent = message;
+    el.classList.remove("hidden", "text-slate-400", "text-rose-400", "text-emerald-400");
+    el.classList.add(isError ? "text-rose-400" : "text-emerald-400");
+  }
+
+  private setAssetFilter(filter: AssetCategory): void {
+    this.activeAssetFilter = filter;
+    const allTabs =
+      this.dom.assetFilterBar?.querySelectorAll("[data-asset-filter]") ?? [];
+    allTabs.forEach((tab) => {
+      const el = tab as HTMLButtonElement;
+      const active = el.dataset.assetFilter === filter;
+      el.setAttribute("aria-selected", String(active));
+      el.className = active ? FILTER_ACTIVE_CLASS : FILTER_IDLE_CLASS;
+    });
+  }
+
   private refreshMediaLibraryUI(): void {
     if (!this.dom.mediaLibraryList || !this.dom.editMediaId) return;
 
@@ -899,7 +940,11 @@ class ShortMotionStudio {
     const listFrag = document.createDocumentFragment();
     const assets = this.mediaManager.values();
     const filteredAssets = assets.filter((asset) =>
-      matchesAssetCategoryFilter(asset.category, this.activeAssetFilter)
+      matchesAssetCategoryFilter(
+        asset.category,
+        this.activeAssetFilter,
+        Boolean(asset.uploaded || asset.source === "uploaded")
+      )
     );
     if (this.dom.mediaCountLabel) {
       this.dom.mediaCountLabel.textContent = `${filteredAssets.length} of ${assets.length}`;
@@ -941,7 +986,10 @@ class ShortMotionStudio {
 
       if (asset.kind === "image" && asset.url) {
         const thumb = document.createElement("img");
-        thumb.src = asset.url;
+        const cacheBustedUrl = asset.mtimeMs
+          ? `${asset.url}${asset.url.includes("?") ? "&" : "?"}v=${asset.mtimeMs}`
+          : asset.url;
+        thumb.src = asset.objectUrl || cacheBustedUrl;
         thumb.alt = asset.name;
         thumb.loading = "lazy";
         thumb.referrerPolicy = "no-referrer";
@@ -974,7 +1022,7 @@ class ShortMotionStudio {
       title.textContent = asset.name;
       const meta = document.createElement("div");
       meta.className = "text-2xs text-slate-400 truncate";
-      meta.textContent = `${asset.category} · ${asset.source}`;
+      meta.textContent = `${asset.category} · ${asset.uploaded ? "uploaded" : asset.source}`;
       info.appendChild(title);
       info.appendChild(meta);
       body.appendChild(info);
@@ -989,9 +1037,12 @@ class ShortMotionStudio {
           "px-2 py-0.5 text-2xs font-semibold bg-studio-elevated hover:bg-studio-hover text-sky-300 rounded border border-sky-500/30 shrink-0 cursor-pointer";
         useAudioBtn.textContent = "Use Audio";
         useAudioBtn.addEventListener("click", () => {
+          const audioUrl = asset.mtimeMs
+            ? `${asset.url}${asset.url.includes("?") ? "&" : "?"}v=${asset.mtimeMs}`
+            : asset.url;
           void this.loadContainerAudio(
             asset.id,
-            asset.url,
+            audioUrl,
             asset.fileName || asset.name,
             asset.name,
             asset.relativePath
@@ -999,12 +1050,28 @@ class ShortMotionStudio {
         });
         actions.appendChild(useAudioBtn);
       } else {
+        const jumpToSelectedMarkerIfOutside = () => {
+          const marker =
+            this.script.markers.find((m) => m.id === this.selectedMarkerId) ??
+            this.script.markers[0];
+          if (
+            marker &&
+            !this.isPlaying &&
+            (this.currentTime < marker.startTime ||
+              this.currentTime >= marker.startTime + marker.duration)
+          ) {
+            this.currentTime =
+              marker.startTime + Math.min(0.45, marker.duration * 0.3);
+          }
+        };
+
         const applyBtn = document.createElement("button");
         applyBtn.type = "button";
         applyBtn.className =
           "px-2 py-0.5 text-2xs font-semibold bg-studio-elevated hover:bg-studio-hover text-slate-100 rounded border border-white/10 shrink-0 cursor-pointer";
         applyBtn.textContent = "Card Media";
         applyBtn.addEventListener("click", () => {
+          jumpToSelectedMarkerIfOutside();
           if (this.dom.editMediaId) this.dom.editMediaId.value = asset.id;
           this.applyInspectorEdit();
           this.switchSidebarTab("markers");
@@ -1018,6 +1085,7 @@ class ShortMotionStudio {
             "px-2 py-0.5 text-2xs font-semibold bg-studio-surface hover:bg-studio-elevated text-sky-300 rounded border border-sky-500/30 shrink-0 cursor-pointer";
           bgBtn.textContent = "Set as Bg";
           bgBtn.addEventListener("click", () => {
+            jumpToSelectedMarkerIfOutside();
             if (this.dom.editBgMediaId) this.dom.editBgMediaId.value = asset.id;
             this.applyInspectorEdit();
             this.switchSidebarTab("markers");
@@ -1096,6 +1164,7 @@ class ShortMotionStudio {
     if (this.dom.playPauseLabel) this.dom.playPauseLabel.textContent = "Play";
     this.dom.btnPlayPause?.setAttribute("aria-label", "Play preview");
     this.audioManager.state.element?.pause();
+    this.mediaManager.pauseAllVideos();
   }
 
   private playbackStep(now: number): void {
@@ -1150,6 +1219,9 @@ class ShortMotionStudio {
       this.dom.tabMedia.className = !isMarkers
         ? TAB_ACTIVE_CLASS
         : TAB_IDLE_CLASS;
+    }
+    if (!isMarkers) {
+      void this.syncContainerAssetsIfChanged();
     }
   }
 
@@ -1484,28 +1556,80 @@ class ShortMotionStudio {
     const handleFiles = async (files: FileList | null) => {
       if (!files?.length) return;
       const arr = Array.from(files);
+      this.setMediaUploadStatus(
+        `Uploading ${arr.length} file${arr.length === 1 ? "" : "s"}...`
+      );
       const audioFiles = arr.filter(
         (f) =>
           f.type.startsWith("audio/") ||
           /\.(mp3|wav|m4a|ogg|aac|flac)$/i.test(f.name)
       );
       const nonAudioFiles = arr.filter((f) => !audioFiles.includes(f));
+      const addedIds: string[] = [];
 
       if (nonAudioFiles.length > 0) {
-        await this.mediaManager.ingestFiles(
+        const ids = await this.mediaManager.ingestFiles(
           nonAudioFiles,
           this.activeAssetFilter
         );
+        addedIds.push(...ids);
       }
       if (audioFiles.length > 0) {
         // Automatically activate the uploaded audio file as the project track
         await this.handleAudioFileUpload(audioFiles[0]);
+        if (audioFiles.length > 1) {
+          const extraAudioIds = await this.mediaManager.ingestFiles(
+            audioFiles.slice(1),
+            "audio"
+          );
+          addedIds.push(...extraAudioIds);
+        }
       }
       if (this.dom.mediaFileInput) {
         this.dom.mediaFileInput.value = "";
       }
+
+      if (addedIds.length > 0) {
+        const anyVisibleInFilter = addedIds.some((id) => {
+          const a = this.mediaManager.get(id);
+          return a
+            ? matchesAssetCategoryFilter(
+                a.category,
+                this.activeAssetFilter,
+                Boolean(a.uploaded || a.source === "uploaded")
+              )
+            : false;
+        });
+        if (!anyVisibleInFilter) {
+          this.setAssetFilter("all");
+        }
+      }
+
       this.refreshMediaLibraryUI();
       this.rebuildEngine();
+
+      if (this.mediaManager.lastIngestErrors.length > 0) {
+        this.setMediaUploadStatus(
+          this.mediaManager.lastIngestErrors.join(" · "),
+          true
+        );
+      } else {
+        const totalOk = addedIds.length + (audioFiles.length > 0 ? 1 : 0);
+        if (totalOk > 0) {
+          this.setMediaUploadStatus(
+            `Uploaded ${totalOk} file${totalOk === 1 ? "" : "s"} to library.`
+          );
+          window.setTimeout(() => {
+            if (
+              this.dom.mediaUploadStatus?.textContent?.startsWith("Uploaded ")
+            ) {
+              this.setMediaUploadStatus("");
+            }
+          }, 4000);
+        } else {
+          this.setMediaUploadStatus("");
+        }
+      }
     };
 
     this.dom.btnUploadMedia?.addEventListener("click", () =>
@@ -1515,9 +1639,17 @@ class ShortMotionStudio {
       this.dom.audioFileInput?.click()
     );
     this.dom.btnRefreshAssets?.addEventListener("click", () => {
-      void this.mediaManager.loadContainerAssets().then(() => {
+      this.setMediaUploadStatus("Refreshing assets...");
+      void this.mediaManager.loadContainerAssets(true).then(() => {
         this.refreshMediaLibraryUI();
         this.rebuildEngine();
+        const count = Math.max(0, this.mediaManager.size - 1);
+        this.setMediaUploadStatus(`Synced ${count} asset${count === 1 ? "" : "s"}.`);
+        window.setTimeout(() => {
+          if (this.dom.mediaUploadStatus?.textContent?.startsWith("Synced ")) {
+            this.setMediaUploadStatus("");
+          }
+        }, 3000);
       });
     });
     this.dom.assetFilterBar?.addEventListener("click", (e) => {
@@ -1526,21 +1658,14 @@ class ShortMotionStudio {
       ) as HTMLButtonElement | null;
       if (!btn) return;
       const filter = (btn.dataset.assetFilter || "all") as AssetCategory;
-      this.activeAssetFilter = filter;
-      const allTabs =
-        this.dom.assetFilterBar?.querySelectorAll("[data-asset-filter]") ?? [];
-      allTabs.forEach((tab) => {
-        const el = tab as HTMLButtonElement;
-        const active = el.dataset.assetFilter === filter;
-        el.setAttribute("aria-selected", String(active));
-        el.className = active ? FILTER_ACTIVE_CLASS : FILTER_IDLE_CLASS;
-      });
+      this.setAssetFilter(filter);
       this.refreshMediaLibraryUI();
     });
 
-    this.dom.mediaDropzone?.addEventListener("click", () =>
-      this.dom.mediaFileInput?.click()
-    );
+    this.dom.mediaDropzone?.addEventListener("click", (e) => {
+      if (e.target === this.dom.mediaFileInput) return;
+      this.dom.mediaFileInput?.click();
+    });
     this.dom.mediaDropzone?.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
@@ -1549,6 +1674,7 @@ class ShortMotionStudio {
     });
     this.dom.mediaDropzone?.addEventListener("dragover", (e) => {
       e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
       this.dom.mediaDropzone?.classList.add("border-studio-accent");
     });
     this.dom.mediaDropzone?.addEventListener("dragleave", () => {
@@ -1558,6 +1684,19 @@ class ShortMotionStudio {
       e.preventDefault();
       this.dom.mediaDropzone?.classList.remove("border-studio-accent");
       void handleFiles(e.dataTransfer?.files ?? null);
+    });
+    document.addEventListener("dragover", (e) => {
+      if (e.dataTransfer?.types?.includes("Files")) {
+        e.preventDefault();
+      }
+    });
+    document.addEventListener("drop", (e) => {
+      if (
+        e.dataTransfer?.types?.includes("Files") &&
+        !this.dom.mediaDropzone?.contains(e.target as Node | null)
+      ) {
+        e.preventDefault();
+      }
     });
     this.dom.mediaFileInput?.addEventListener("change", () => {
       void handleFiles(this.dom.mediaFileInput?.files ?? null);

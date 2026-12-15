@@ -8,7 +8,7 @@ const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.avif', '
 const VIDEO_EXTS = new Set(['.mp4', '.webm', '.mov', '.m4v', '.ogv']);
 const AUDIO_EXTS = new Set(['.mp3', '.wav', '.m4a', '.ogg', '.aac', '.flac']);
 const CATEGORIES = ['images', 'backgrounds', 'videos', 'audio'];
-const MAX_UPLOAD_BYTES = 64 * 1024 * 1024;
+const MAX_UPLOAD_BYTES = 256 * 1024 * 1024;
 
 function inferKind(fileName) {
   const ext = path.extname(fileName).toLowerCase();
@@ -89,6 +89,7 @@ function scanAssetsDir(baseDir, currentDir, topFolder, out) {
       url,
       relativePath: `assets/${relFromAssets}`,
       sizeBytes: stat.size,
+      mtimeMs: Math.round(stat.mtimeMs),
       source: 'container',
     });
   }
@@ -119,13 +120,13 @@ function getMimeType(fileName) {
   return map[ext] || 'application/octet-stream';
 }
 
-function readJsonBody(req) {
+function readRawBody(req, maxBytes) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let total = 0;
     req.on('data', (chunk) => {
       total += chunk.length;
-      if (total > MAX_UPLOAD_BYTES * 1.4) {
+      if (total > maxBytes) {
         reject(new Error('File exceeds maximum allowed upload size.'));
         req.destroy();
         return;
@@ -133,12 +134,7 @@ function readJsonBody(req) {
       chunks.push(chunk);
     });
     req.on('end', () => {
-      try {
-        const text = Buffer.concat(chunks).toString('utf8');
-        resolve(JSON.parse(text));
-      } catch {
-        reject(new Error('Invalid JSON payload.'));
-      }
+      resolve(Buffer.concat(chunks));
     });
     req.on('error', reject);
   });
@@ -173,20 +169,52 @@ function attachAssetsMiddleware(middlewares) {
 
     if (req.method === 'POST' && rawUrl === '/api/upload-asset') {
       try {
-        const body = await readJsonBody(req);
-        const rawName = String(body?.fileName || '').trim();
-        const dataBase64 = String(body?.dataBase64 || '').trim();
-        if (!rawName || !dataBase64) {
-          sendJson(res, 400, { error: 'Missing fileName or dataBase64.' });
+        const contentType = String(req.headers['content-type'] || '').toLowerCase();
+        let rawName = '';
+        let rawCategory = '';
+        let buffer;
+
+        if (contentType.includes('application/octet-stream')) {
+          const headerName = req.headers['x-file-name'];
+          rawName = decodeURIComponent(String(Array.isArray(headerName) ? headerName[0] : headerName || '')).trim();
+          const headerCat = req.headers['x-asset-category'];
+          rawCategory = String(Array.isArray(headerCat) ? headerCat[0] : headerCat || '').trim();
+          buffer = await readRawBody(req, MAX_UPLOAD_BYTES);
+        } else {
+          const rawBuf = await readRawBody(req, Math.ceil(MAX_UPLOAD_BYTES * 1.45));
+          let body;
+          try {
+            body = JSON.parse(rawBuf.toString('utf8'));
+          } catch {
+            sendJson(res, 400, { error: 'Invalid JSON payload.' });
+            return;
+          }
+          rawName = String(body?.fileName || '').trim();
+          rawCategory = String(body?.category || '').trim();
+          const dataBase64 = String(body?.dataBase64 || '').trim();
+          if (!dataBase64) {
+            sendJson(res, 400, { error: 'Missing fileName or dataBase64.' });
+            return;
+          }
+          buffer = Buffer.from(dataBase64, 'base64');
+        }
+
+        if (!rawName || !buffer || buffer.length === 0) {
+          sendJson(res, 400, { error: 'Missing fileName or file payload.' });
           return;
         }
+        if (buffer.length > MAX_UPLOAD_BYTES) {
+          sendJson(res, 413, { error: 'File exceeds maximum upload limit.' });
+          return;
+        }
+
         const safeName = sanitizeFileName(rawName);
         const kind = inferKind(safeName);
         if (!kind) {
           sendJson(res, 400, { error: `Unsupported file extension: ${safeName}` });
           return;
         }
-        const category = normalizeCategory(body?.category, kind);
+        const category = normalizeCategory(rawCategory, kind);
         const targetDir = path.join(assetsRoot, category);
         fs.mkdirSync(targetDir, { recursive: true });
 
@@ -197,12 +225,8 @@ function attachAssetsMiddleware(middlewares) {
           return;
         }
 
-        const buffer = Buffer.from(dataBase64, 'base64');
-        if (buffer.length > MAX_UPLOAD_BYTES) {
-          sendJson(res, 413, { error: 'File exceeds maximum upload limit.' });
-          return;
-        }
         fs.writeFileSync(resolvedTarget, buffer);
+        const stat = fs.statSync(resolvedTarget);
 
         const relFromAssets = `${category}/${safeName}`;
         sendJson(res, 200, {
@@ -214,6 +238,7 @@ function attachAssetsMiddleware(middlewares) {
           url: `/assets/${category}/${encodeURIComponent(safeName)}`,
           relativePath: `assets/${relFromAssets}`,
           sizeBytes: buffer.length,
+          mtimeMs: Math.round(stat.mtimeMs),
           source: 'container',
         });
       } catch (err) {
@@ -224,21 +249,65 @@ function attachAssetsMiddleware(middlewares) {
       return;
     }
 
-    if (req.method === 'GET' && rawUrl.startsWith('/assets/')) {
-      const decodedRel = rawUrl
-        .slice('/assets/'.length)
-        .split('/')
-        .map((seg) => decodeURIComponent(seg))
-        .join(path.sep);
+    if ((req.method === 'GET' || req.method === 'HEAD') && rawUrl.startsWith('/assets/')) {
+      let decodedRel = '';
+      try {
+        decodedRel = rawUrl
+          .slice('/assets/'.length)
+          .split('/')
+          .map((seg) => decodeURIComponent(seg))
+          .join(path.sep);
+      } catch {
+        res.statusCode = 400;
+        res.end('Bad Request');
+        return;
+      }
+
       const filePath = path.resolve(assetsRoot, decodedRel);
       if (
         filePath.startsWith(path.resolve(assetsRoot) + path.sep) &&
         fs.existsSync(filePath) &&
         fs.statSync(filePath).isFile()
       ) {
-        res.statusCode = 200;
-        res.setHeader('Content-Type', getMimeType(filePath));
+        const stat = fs.statSync(filePath);
+        const totalSize = stat.size;
+        const mimeType = getMimeType(filePath);
+        const rangeHeader = req.headers.range;
+
+        res.setHeader('Content-Type', mimeType);
+        res.setHeader('Accept-Ranges', 'bytes');
         res.setHeader('Cache-Control', 'no-cache');
+
+        if (rangeHeader && typeof rangeHeader === 'string' && totalSize > 0) {
+          const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+          if (match) {
+            const start = match[1] ? Number.parseInt(match[1], 10) : 0;
+            const end = match[2] ? Math.min(totalSize - 1, Number.parseInt(match[2], 10)) : totalSize - 1;
+            if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= totalSize) {
+              res.statusCode = 416;
+              res.setHeader('Content-Range', `bytes */${totalSize}`);
+              res.end();
+              return;
+            }
+            const chunkSize = end - start + 1;
+            res.statusCode = 206;
+            res.setHeader('Content-Range', `bytes ${start}-${end}/${totalSize}`);
+            res.setHeader('Content-Length', String(chunkSize));
+            if (req.method === 'HEAD') {
+              res.end();
+              return;
+            }
+            fs.createReadStream(filePath, { start, end }).pipe(res);
+            return;
+          }
+        }
+
+        res.statusCode = 200;
+        res.setHeader('Content-Length', String(totalSize));
+        if (req.method === 'HEAD') {
+          res.end();
+          return;
+        }
         fs.createReadStream(filePath).pipe(res);
         return;
       }

@@ -1,5 +1,5 @@
 import * as Mp4Muxer from "mp4-muxer";
-import { clamp, getStageDimensions } from "../core/math";
+import { clamp, computeActiveSceneState, getStageDimensions } from "../core/math";
 import type { AudioManager } from "../media/audio-manager";
 import type { MediaManager } from "../media/media-manager";
 import type { StageEngine } from "../renderer/stage-engine";
@@ -115,14 +115,34 @@ export class VideoExporter {
     this.cancelled = true;
   }
 
-  private async syncActiveVideosForExport(t: number): Promise<void> {
+  private async syncActiveVideosForExport(
+    script: ProjectScript,
+    t: number
+  ): Promise<void> {
+    const activeState = computeActiveSceneState(script.markers, t);
+    const activeIdx = activeState ? activeState.index : 0;
     const syncedIds = new Set<string>();
-    for (const rec of this.stageEngine.sceneInstances) {
-      if (!rec.container.visible) continue;
-      const candidates = [
-        rec.activeGalleryId || rec.marker.content.mediaId,
-        rec.marker.content.bgMediaId || "",
-      ];
+
+    for (let i = 0; i < this.stageEngine.sceneInstances.length; i++) {
+      const rec = this.stageEngine.sceneInstances[i];
+      const m = rec.marker;
+      const inWindow =
+        i === activeIdx ||
+        (t >= m.startTime - 0.8 && t <= m.startTime + m.duration + 0.35);
+      if (!inWindow) continue;
+
+      const dt = Math.max(0, t - m.startTime);
+      let galleryId = m.content.mediaId;
+      if (rec.loadedGalleryIds.length > 0) {
+        const slotDur = Math.max(0.5, m.duration / rec.loadedGalleryIds.length);
+        const slotIdx = Math.min(
+          rec.loadedGalleryIds.length - 1,
+          Math.floor(dt / slotDur)
+        );
+        galleryId = rec.loadedGalleryIds[slotIdx];
+      }
+
+      const candidates = [galleryId, m.content.bgMediaId || ""];
       for (const mediaId of candidates) {
         if (!mediaId || syncedIds.has(mediaId)) continue;
         const asset = this.mediaManager.get(mediaId);
@@ -134,8 +154,16 @@ export class VideoExporter {
           asset.texture
         ) {
           syncedIds.add(mediaId);
-          const dt = Math.max(0, t - rec.marker.startTime);
-          const localT = dt % Math.max(0.1, asset.duration || 5);
+          if (!asset.element.paused) {
+            asset.element.pause();
+          }
+          const vDur = Math.max(
+            0.1,
+            Number.isFinite(asset.element.duration) && asset.element.duration > 0
+              ? asset.element.duration
+              : asset.duration || 5
+          );
+          const localT = dt % vDur;
           await seekVideoDeterministically(asset.element, localT);
           this.mediaManager.drawVideoFrame(asset);
         }
@@ -200,12 +228,12 @@ export class VideoExporter {
         if (this.cancelled) break;
 
         const t = frame / fps;
-        await this.syncActiveVideosForExport(t);
+        await this.syncActiveVideosForExport(script, t);
         const audio = this.audioManager.getEffectiveAudio(
           t,
           script.audioReactivity
         );
-        this.stageEngine.renderFrame(script, t, audio, true);
+        this.stageEngine.renderFrame(script, t, audio, true, false);
 
         if (useMp4 && encoder) {
           while (encoder.encodeQueueSize > 4 && !this.cancelled) {

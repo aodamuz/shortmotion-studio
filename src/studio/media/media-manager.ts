@@ -24,20 +24,39 @@ export function resolveBundledAssetUrl(fileName: string): string {
   return `${prefix}${fileName}`;
 }
 
-async function fileToBase64(file: File): Promise<string> {
-  const buffer = await file.arrayBuffer();
-  const bytes = new Uint8Array(buffer);
-  const chunkSize = 0x8000;
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+function appendCacheBust(url: string, version?: number): string {
+  if (!url || url.startsWith("blob:") || url.startsWith("data:")) {
+    return url;
   }
-  return btoa(binary);
+  const v = version ?? Date.now();
+  const sep = url.includes("?") ? "&" : "?";
+  return `${url}${sep}v=${v}`;
+}
+
+function disposeMediaAssetResources(asset: MediaAsset | undefined): void {
+  if (!asset) return;
+  if (asset.element instanceof HTMLVideoElement) {
+    asset.element.pause();
+    asset.element.removeAttribute("src");
+    asset.element.load();
+  }
+  if (asset.objectUrl && asset.objectUrl.startsWith("blob:")) {
+    URL.revokeObjectURL(asset.objectUrl);
+  }
+  if (asset.url && asset.url.startsWith("blob:") && asset.url !== asset.objectUrl) {
+    URL.revokeObjectURL(asset.url);
+  }
+  if (asset.texture && asset.kind !== "procedural") {
+    asset.texture.destroy(true);
+  }
 }
 
 export class MediaManager {
   private readonly assets = new Map<string, MediaAsset>();
+  private readonly uploadedIds = new Set<string>();
   private bundledAudioEntries: BundledAssetEntry[] = [];
+  private lastManifestSignature = "";
+  public lastIngestErrors: string[] = [];
 
   constructor() {
     this.assets.set("procedural-core", {
@@ -75,6 +94,18 @@ export class MediaManager {
     return this.assets.size;
   }
 
+  public pauseAllVideos(exceptIds?: Set<string>): void {
+    for (const asset of this.assets.values()) {
+      if (asset.kind !== "video" || !(asset.element instanceof HTMLVideoElement)) {
+        continue;
+      }
+      if (exceptIds?.has(asset.id)) continue;
+      if (!asset.element.paused) {
+        asset.element.pause();
+      }
+    }
+  }
+
   public ensureProceduralProductTexture(): PIXI.Texture {
     const asset = this.assets.get("procedural-core")!;
     if (!asset.canvas || !asset.texture) {
@@ -85,7 +116,9 @@ export class MediaManager {
       drawProceduralProductFrame(ctx, 760, 760, 0, "#38BDF8");
       asset.canvas = canvas;
       asset.ctx = ctx;
-      asset.texture = PIXI.Texture.from(canvas);
+      asset.texture = new PIXI.Texture({
+        source: new PIXI.CanvasSource({ resource: canvas, scaleMode: "linear" }),
+      });
     }
     return asset.texture;
   }
@@ -97,15 +130,14 @@ export class MediaManager {
     if (window.location.protocol === "file:") return null;
     try {
       const safeName = sanitizeUploadFileName(file.name);
-      const dataBase64 = await fileToBase64(file);
       const res = await fetch("/api/upload-asset", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          fileName: safeName,
-          category,
-          dataBase64,
-        }),
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "X-File-Name": encodeURIComponent(safeName),
+          "X-Asset-Category": category,
+        },
+        body: file,
       });
       if (!res.ok) return null;
       const saved = (await res.json()) as BundledAssetEntry;
@@ -124,14 +156,25 @@ export class MediaManager {
     source: AssetSource,
     relativePath: string | undefined,
     file: File | null,
-    revokeOnError: boolean
-  ): Promise<void> {
-    if (source === "container" && !file && this.assets.has(id)) {
-      return Promise.resolve();
-    }
+    meta?: { sizeBytes?: number; mtimeMs?: number; uploaded?: boolean }
+  ): Promise<boolean> {
     return new Promise((resolve) => {
+      const localObjectUrl = file ? URL.createObjectURL(file) : undefined;
+      const loadSrc =
+        localObjectUrl ?? appendCacheBust(url, meta?.mtimeMs);
+
       const img = new Image();
       img.onload = () => {
+        const prev = this.assets.get(id);
+        const isUploaded = Boolean(
+          meta?.uploaded || this.uploadedIds.has(id) || source === "uploaded"
+        );
+        if (isUploaded) this.uploadedIds.add(id);
+
+        const texture = new PIXI.Texture({
+          source: new PIXI.ImageSource({ resource: img, scaleMode: "linear" }),
+        });
+
         this.assets.set(id, {
           id,
           name,
@@ -140,18 +183,24 @@ export class MediaManager {
           category,
           source,
           url,
+          objectUrl: localObjectUrl,
           relativePath,
+          sizeBytes: meta?.sizeBytes ?? file?.size,
+          mtimeMs: meta?.mtimeMs,
+          uploaded: isUploaded,
           file,
           element: img,
-          texture: PIXI.Texture.from(img),
+          texture,
         });
-        resolve();
+        disposeMediaAssetResources(prev);
+        resolve(true);
       };
       img.onerror = () => {
-        if (revokeOnError) URL.revokeObjectURL(url);
-        resolve();
+        if (localObjectUrl) URL.revokeObjectURL(localObjectUrl);
+        if (url.startsWith("blob:")) URL.revokeObjectURL(url);
+        resolve(false);
       };
-      img.src = url;
+      img.src = loadSrc;
     });
   }
 
@@ -164,24 +213,57 @@ export class MediaManager {
     source: AssetSource,
     relativePath: string | undefined,
     file: File | null,
-    revokeOnError: boolean
-  ): Promise<void> {
-    if (source === "container" && !file && this.assets.has(id)) {
-      return Promise.resolve();
-    }
+    meta?: { sizeBytes?: number; mtimeMs?: number; uploaded?: boolean }
+  ): Promise<boolean> {
     return new Promise((resolve) => {
+      const localObjectUrl = file ? URL.createObjectURL(file) : undefined;
+      const loadSrc =
+        localObjectUrl ?? appendCacheBust(url, meta?.mtimeMs);
+
       const vid = document.createElement("video");
       vid.muted = true;
       vid.loop = true;
       vid.playsInline = true;
       vid.preload = "auto";
-      vid.src = url;
-      vid.onloadeddata = () => {
+      vid.crossOrigin = "anonymous";
+
+      let settled = false;
+      let timeoutId = 0;
+
+      const cleanupListeners = () => {
+        window.clearTimeout(timeoutId);
+        vid.removeEventListener("loadedmetadata", onMetadataOrData);
+        vid.removeEventListener("loadeddata", onMetadataOrData);
+        vid.removeEventListener("canplay", onMetadataOrData);
+        vid.removeEventListener("resize", onMetadataOrData);
+        vid.removeEventListener("error", onError);
+      };
+
+      const finalizeSuccess = () => {
+        if (settled) return;
+        const vw = vid.videoWidth;
+        const vh = vid.videoHeight;
+        if (vw <= 0 || vh <= 0 || vid.readyState < 2) return;
+
+        settled = true;
+        cleanupListeners();
+
         const vc = document.createElement("canvas");
-        vc.width = vid.videoWidth || 720;
-        vc.height = vid.videoHeight || 1280;
+        vc.width = vw;
+        vc.height = vh;
         const vctx = vc.getContext("2d");
-        vctx?.drawImage(vid, 0, 0, vc.width, vc.height);
+        vctx?.drawImage(vid, 0, 0, vw, vh);
+
+        const prev = this.assets.get(id);
+        const isUploaded = Boolean(
+          meta?.uploaded || this.uploadedIds.has(id) || source === "uploaded"
+        );
+        if (isUploaded) this.uploadedIds.add(id);
+
+        const texture = new PIXI.Texture({
+          source: new PIXI.CanvasSource({ resource: vc, scaleMode: "linear" }),
+        });
+
         this.assets.set(id, {
           id,
           name,
@@ -190,44 +272,156 @@ export class MediaManager {
           category,
           source,
           url,
+          objectUrl: localObjectUrl,
           relativePath,
+          sizeBytes: meta?.sizeBytes ?? file?.size,
+          mtimeMs: meta?.mtimeMs,
+          uploaded: isUploaded,
           file,
           element: vid,
           canvas: vc,
           ctx: vctx,
-          texture: PIXI.Texture.from(vc),
-          duration: vid.duration || 5,
+          texture,
+          duration: Number.isFinite(vid.duration) && vid.duration > 0 ? vid.duration : 5,
         });
-        resolve();
+        disposeMediaAssetResources(prev);
+        resolve(true);
       };
-      vid.onerror = () => {
-        if (revokeOnError) URL.revokeObjectURL(url);
-        resolve();
+
+      const onMetadataOrData = () => {
+        if (vid.videoWidth > 0 && vid.videoHeight > 0 && vid.readyState >= 2) {
+          finalizeSuccess();
+        }
       };
+
+      const onError = () => {
+        if (settled) return;
+        settled = true;
+        cleanupListeners();
+        if (localObjectUrl) URL.revokeObjectURL(localObjectUrl);
+        if (url.startsWith("blob:")) URL.revokeObjectURL(url);
+        resolve(false);
+      };
+
+      timeoutId = window.setTimeout(() => {
+        if (settled) return;
+        if (vid.videoWidth > 0 && vid.videoHeight > 0 && vid.readyState >= 1) {
+          // Force readyState fallback if metadata arrived without loadeddata
+          settled = true;
+          cleanupListeners();
+          const vw = vid.videoWidth;
+          const vh = vid.videoHeight;
+          const vc = document.createElement("canvas");
+          vc.width = vw;
+          vc.height = vh;
+          const vctx = vc.getContext("2d");
+          if (vid.readyState >= 2) {
+            vctx?.drawImage(vid, 0, 0, vw, vh);
+          }
+          const prev = this.assets.get(id);
+          const isUploaded = Boolean(
+            meta?.uploaded || this.uploadedIds.has(id) || source === "uploaded"
+          );
+          if (isUploaded) this.uploadedIds.add(id);
+          const texture = new PIXI.Texture({
+            source: new PIXI.CanvasSource({ resource: vc, scaleMode: "linear" }),
+          });
+          this.assets.set(id, {
+            id,
+            name,
+            fileName,
+            kind: "video",
+            category,
+            source,
+            url,
+            objectUrl: localObjectUrl,
+            relativePath,
+            sizeBytes: meta?.sizeBytes ?? file?.size,
+            mtimeMs: meta?.mtimeMs,
+            uploaded: isUploaded,
+            file,
+            element: vid,
+            canvas: vc,
+            ctx: vctx,
+            texture,
+            duration: Number.isFinite(vid.duration) && vid.duration > 0 ? vid.duration : 5,
+          });
+          disposeMediaAssetResources(prev);
+          resolve(true);
+        } else {
+          onError();
+        }
+      }, 10000);
+
+      vid.addEventListener("loadedmetadata", onMetadataOrData);
+      vid.addEventListener("loadeddata", onMetadataOrData);
+      vid.addEventListener("canplay", onMetadataOrData);
+      vid.addEventListener("resize", onMetadataOrData);
+      vid.addEventListener("error", onError);
+      vid.src = loadSrc;
+      vid.load();
     });
   }
 
-  public async loadContainerAssets(): Promise<BundledAssetsManifest | null> {
-    if (window.location.protocol === "file:") {
-      await this.preloadApparelAssets();
-      return null;
-    }
+  private computeManifestSignature(items: BundledAssetEntry[]): string {
+    return items
+      .map((item) => `${item.id}:${item.sizeBytes}:${item.mtimeMs ?? 0}:${item.url}`)
+      .join("|");
+  }
 
+  public async syncContainerAssetsIfChanged(): Promise<boolean> {
+    if (window.location.protocol === "file:") return false;
     try {
-      const res = await fetch("/api/assets.json", { cache: "no-store" });
-      if (!res.ok) {
-        await this.preloadApparelAssets();
-        return null;
-      }
+      const res = await fetch(`/api/assets.json?ts=${Date.now()}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) return false;
       const manifest = (await res.json()) as BundledAssetsManifest;
       const items = Array.isArray(manifest.items) ? manifest.items : [];
-      const audioEntries: BundledAssetEntry[] = [];
-      const tasks: Array<Promise<void>> = [];
+      const nextSig = this.computeManifestSignature(items);
+      if (nextSig === this.lastManifestSignature && this.lastManifestSignature !== "") {
+        return false;
+      }
+      await this.applyManifest(items, false);
+      this.lastManifestSignature = nextSig;
+      return true;
+    } catch {
+      return false;
+    }
+  }
 
-      for (const item of items) {
-        const relPath = item.relativePath || `assets/${item.category}/${item.fileName}`;
-        if (item.kind === "audio") {
-          audioEntries.push(item);
+  private async applyManifest(
+    items: BundledAssetEntry[],
+    forceRefresh: boolean
+  ): Promise<void> {
+    const manifestIds = new Set(items.map((item) => item.id));
+    for (const [id, existing] of Array.from(this.assets.entries())) {
+      if (id === "procedural-core") continue;
+      if (existing.source === "container" && !manifestIds.has(id)) {
+        disposeMediaAssetResources(existing);
+        this.assets.delete(id);
+        this.uploadedIds.delete(id);
+      }
+    }
+
+    const audioEntries: BundledAssetEntry[] = [];
+    const tasks: Array<Promise<boolean>> = [];
+
+    for (const item of items) {
+      const relPath = item.relativePath || `assets/${item.category}/${item.fileName}`;
+      const existing = this.assets.get(item.id);
+      const isUploaded = Boolean(existing?.uploaded || this.uploadedIds.has(item.id));
+      const unchanged =
+        !forceRefresh &&
+        existing &&
+        existing.source === "container" &&
+        existing.sizeBytes === item.sizeBytes &&
+        (existing.mtimeMs ?? 0) === (item.mtimeMs ?? 0) &&
+        (item.kind === "audio" || Boolean(existing.texture));
+
+      if (item.kind === "audio") {
+        audioEntries.push(item);
+        if (!unchanged) {
           this.assets.set(item.id, {
             id: item.id,
             name: item.name,
@@ -237,10 +431,21 @@ export class MediaManager {
             source: "container",
             url: item.url,
             relativePath: relPath,
+            sizeBytes: item.sizeBytes,
+            mtimeMs: item.mtimeMs,
+            uploaded: isUploaded,
+            file: existing?.file ?? null,
             element: null,
             texture: null,
           });
-        } else if (item.kind === "video") {
+        }
+      } else if (!unchanged) {
+        const meta = {
+          sizeBytes: item.sizeBytes,
+          mtimeMs: item.mtimeMs,
+          uploaded: isUploaded,
+        };
+        if (item.kind === "video") {
           tasks.push(
             this.loadVideoAsset(
               item.id,
@@ -251,7 +456,7 @@ export class MediaManager {
               "container",
               relPath,
               null,
-              false
+              meta
             )
           );
         } else {
@@ -265,14 +470,37 @@ export class MediaManager {
               "container",
               relPath,
               null,
-              false
+              meta
             )
           );
         }
       }
+    }
 
-      this.bundledAudioEntries = audioEntries;
-      await Promise.all(tasks);
+    this.bundledAudioEntries = audioEntries;
+    await Promise.all(tasks);
+  }
+
+  public async loadContainerAssets(
+    forceRefresh = false
+  ): Promise<BundledAssetsManifest | null> {
+    if (window.location.protocol === "file:") {
+      await this.preloadApparelAssets();
+      return null;
+    }
+
+    try {
+      const res = await fetch(`/api/assets.json?ts=${Date.now()}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) {
+        await this.preloadApparelAssets();
+        return null;
+      }
+      const manifest = (await res.json()) as BundledAssetsManifest;
+      const items = Array.isArray(manifest.items) ? manifest.items : [];
+      await this.applyManifest(items, forceRefresh);
+      this.lastManifestSignature = this.computeManifestSignature(items);
       return manifest;
     } catch {
       await this.preloadApparelAssets();
@@ -285,7 +513,14 @@ export class MediaManager {
     const saved = await this.persistAssetToContainer(file, "audio");
     const relPath = saved?.relativePath || `assets/audio/${safeName}`;
     const id = saved?.id || buildBundledAssetId("audio", `audio/${safeName}`);
-    const url = saved?.url || URL.createObjectURL(file);
+    const objectUrl = URL.createObjectURL(file);
+    const url = saved?.url || objectUrl;
+    const prev = this.assets.get(id);
+    if (prev && prev.objectUrl && prev.objectUrl.startsWith("blob:")) {
+      URL.revokeObjectURL(prev.objectUrl);
+    }
+
+    this.uploadedIds.add(id);
     const asset: MediaAsset = {
       id,
       name: saved?.name || formatAssetDisplayName(safeName),
@@ -294,7 +529,11 @@ export class MediaManager {
       category: "audio",
       source: saved ? "container" : "uploaded",
       url,
+      objectUrl,
       relativePath: relPath,
+      sizeBytes: saved?.sizeBytes ?? file.size,
+      mtimeMs: saved?.mtimeMs ?? Date.now(),
+      uploaded: true,
       file,
       element: null,
       texture: null,
@@ -310,6 +549,7 @@ export class MediaManager {
       url,
       relativePath: relPath,
       sizeBytes: file.size,
+      mtimeMs: asset.mtimeMs,
       source: "container",
     };
     const existingIdx = this.bundledAudioEntries.findIndex((e) => e.id === id);
@@ -318,6 +558,7 @@ export class MediaManager {
     } else {
       this.bundledAudioEntries.push(entry);
     }
+    this.lastManifestSignature = "";
     return asset;
   }
 
@@ -326,6 +567,8 @@ export class MediaManager {
     preferredCategory?: AssetCategory
   ): Promise<string[]> {
     const addedIds: string[] = [];
+    this.lastIngestErrors = [];
+
     const tasks = Array.from(fileList).map(async (file) => {
       const inferred = inferAssetKindFromExtension(file.name);
       const kind = file.type.startsWith("video/")
@@ -336,7 +579,10 @@ export class MediaManager {
             ? "image"
             : inferred;
 
-      if (!kind) return;
+      if (!kind) {
+        this.lastIngestErrors.push(`${file.name}: unsupported file format`);
+        return;
+      }
 
       if (kind === "audio") {
         const audioAsset = await this.registerAudioFile(file);
@@ -345,11 +591,8 @@ export class MediaManager {
       }
 
       const category = normalizeAssetCategory(
-        preferredCategory &&
-          preferredCategory !== "all" &&
-          preferredCategory !== "uploaded" &&
-          preferredCategory !== "procedural"
-          ? preferredCategory
+        preferredCategory === "backgrounds"
+          ? "backgrounds"
           : kind === "video"
             ? "videos"
             : "images",
@@ -363,35 +606,48 @@ export class MediaManager {
       const name = saved?.name || formatAssetDisplayName(safeName);
       const displayUrl = saved ? saved.url : URL.createObjectURL(file);
       const source: AssetSource = saved ? "container" : "uploaded";
+      const meta = {
+        sizeBytes: saved?.sizeBytes ?? file.size,
+        mtimeMs: saved?.mtimeMs ?? Date.now(),
+        uploaded: true,
+      };
 
-      if (kind === "image") {
-        await this.loadImageAsset(
-          id,
-          name,
-          saved?.fileName || safeName,
-          displayUrl,
-          category,
-          source,
-          relPath,
-          file,
-          !saved
-        );
+      const ok =
+        kind === "image"
+          ? await this.loadImageAsset(
+              id,
+              name,
+              saved?.fileName || safeName,
+              displayUrl,
+              category,
+              source,
+              relPath,
+              file,
+              meta
+            )
+          : await this.loadVideoAsset(
+              id,
+              name,
+              saved?.fileName || safeName,
+              displayUrl,
+              category,
+              source,
+              relPath,
+              file,
+              meta
+            );
+
+      if (ok) {
+        addedIds.push(id);
       } else {
-        await this.loadVideoAsset(
-          id,
-          name,
-          saved?.fileName || safeName,
-          displayUrl,
-          category,
-          source,
-          relPath,
-          file,
-          !saved
-        );
+        this.lastIngestErrors.push(`${file.name}: unable to decode ${kind}`);
       }
-      addedIds.push(id);
     });
+
     await Promise.all(tasks);
+    if (addedIds.length > 0) {
+      this.lastManifestSignature = "";
+    }
     return addedIds;
   }
 
@@ -421,8 +677,7 @@ export class MediaManager {
           "images",
           "container",
           `assets/aistudio/${item.file}`,
-          null,
-          false
+          null
         )
       )
     ).then(() => undefined);
@@ -438,9 +693,21 @@ export class MediaManager {
     ) {
       return;
     }
+    const vid = asset.element;
+    if (vid.readyState < 2 || vid.videoWidth <= 0 || vid.videoHeight <= 0) {
+      return;
+    }
+    if (
+      asset.canvas.width !== vid.videoWidth ||
+      asset.canvas.height !== vid.videoHeight
+    ) {
+      asset.canvas.width = vid.videoWidth;
+      asset.canvas.height = vid.videoHeight;
+      asset.texture.source.resize(vid.videoWidth, vid.videoHeight);
+    }
     asset.ctx.clearRect(0, 0, asset.canvas.width, asset.canvas.height);
     asset.ctx.drawImage(
-      asset.element,
+      vid,
       0,
       0,
       asset.canvas.width,
@@ -451,10 +718,9 @@ export class MediaManager {
 
   public dispose(): void {
     for (const asset of this.assets.values()) {
-      if (asset.url.startsWith("blob:")) {
-        URL.revokeObjectURL(asset.url);
-      }
+      disposeMediaAssetResources(asset);
     }
     this.assets.clear();
+    this.uploadedIds.clear();
   }
 }
