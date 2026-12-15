@@ -15,6 +15,10 @@ export const WORLD_TO_INDEX: Record<BackgroundWorld, number> = {
   "solar-flare": 6,
   "starfield-warp": 7,
   "neon-equalizer": 8,
+  "vortex-spiral": 9,
+  "plasma-waves": 10,
+  "retro-sunset": 11,
+  "glitch-grid": 12,
 };
 
 const VERT_SRC = `
@@ -160,7 +164,7 @@ void main() {
     col = mix(u_bgColor, mix(u_secondaryColor, u_accentColor, nebula) * 0.45, nebula * 0.6);
     col += mix(vec3(1.0), u_secondaryColor, 0.35) * star * (0.65 + high * 0.65 + trans * 0.45);
     col += u_accentColor * exp(-r * 4.5) * (0.28 + bass * 0.55);
-  } else {
+  } else if (u_world < 8.5) {
     // Neon Equalizer
     float wave1 = sin(p.x * 11.0 + u_time * 4.2) * (0.06 + bass * 0.12);
     float wave2 = cos(p.x * 15.0 - u_time * 3.5) * (0.05 + mid * 0.10);
@@ -171,6 +175,62 @@ void main() {
     col += u_accentColor * bars * 0.45;
     col += u_accentColor * glow1 * (0.55 + bass * 0.5);
     col += u_secondaryColor * glow2 * (0.48 + high * 0.45);
+  } else if (u_world < 9.5) {
+    // Vortex Spiral
+    float swirl = a * 5.0 + log(max(r, 0.02)) * 12.0 - u_time * (2.8 + bass * 1.4);
+    float arm = pow(0.5 + 0.5 * sin(swirl), 3.0);
+    float depth = smoothstep(0.02, 0.55, r);
+    float core = exp(-r * (5.2 - bass * 1.4));
+    float rings = pow(0.5 + 0.5 * cos(r * 28.0 - u_time * 6.0), 5.0) * depth;
+    col = mix(u_bgColor, mix(u_secondaryColor, u_accentColor, arm) * (0.55 + mid * 0.5), arm * depth * 0.78);
+    col += u_secondaryColor * rings * (0.35 + high * 0.4);
+    col += mix(u_accentColor, vec3(1.0), 0.4) * core * (0.65 + trans * 0.7);
+  } else if (u_world < 10.5) {
+    // Plasma Waves
+    float w1 = sin(p.x * 5.0 + u_time * 1.4);
+    float w2 = sin(p.y * 6.0 - u_time * 1.1);
+    float w3 = sin((p.x + p.y) * 4.5 + u_time * 1.7);
+    float w4 = sin(r * 10.0 - u_time * 2.2 - bass * 2.0);
+    float plasma = 0.5 + 0.5 * sin((w1 + w2 + w3 + w4) * 1.25);
+    vec3 blendCol = mix(u_secondaryColor, u_accentColor, plasma);
+    float crest = smoothstep(0.68, 1.0, plasma);
+    col = mix(u_bgColor, blendCol * (0.58 + mid * 0.42), 0.65);
+    col += mix(blendCol, vec3(1.0), 0.25) * crest * (0.4 + bass * 0.55);
+  } else if (u_world < 11.5) {
+    // Retro Sunset (Synthwave)
+    float horizonY = -0.06;
+    float dy = p.y - horizonY;
+    if (dy >= 0.0) {
+      float skyMix = clamp(dy * 1.8, 0.0, 1.0);
+      vec3 sky = mix(u_accentColor * 0.55, u_bgColor, skyMix);
+      vec2 sunP = p - vec2(0.0, horizonY + 0.14);
+      float sunR = length(sunP);
+      float sunMask = smoothstep(0.21 + bass * 0.02, 0.195 + bass * 0.02, sunR);
+      float stripes = step(0.28, fract((sunP.y + 0.22) * 18.0 - u_time * 0.8)) + step(0.03, sunP.y);
+      vec3 sunCol = mix(u_secondaryColor, u_accentColor, clamp(sunP.y * 3.0 + 0.5, 0.0, 1.0));
+      col = mix(sky, sunCol * (1.1 + trans * 0.3), sunMask * clamp(stripes, 0.0, 1.0));
+      col += u_accentColor * exp(-abs(dy) * 10.0) * (0.5 + bass * 0.4);
+    } else {
+      float gz = 0.28 / (abs(dy) + 0.04);
+      float gx = abs(fract(p.x * gz * 1.8) - 0.5);
+      float gy = abs(fract(gz * 0.9 - u_time * (2.0 + bass * 0.9)) - 0.5);
+      float line = smoothstep(0.07, 0.015, min(gx, gy));
+      col = mix(u_bgColor, u_secondaryColor * 0.25, exp(-abs(dy) * 6.0));
+      col += mix(u_accentColor, u_secondaryColor, clamp(abs(dy) * 2.5, 0.0, 1.0)) * line * (0.65 + bass * 0.5);
+    }
+  } else {
+    // Glitch Grid
+    vec2 cell = floor(vec2(p.x * 8.0, p.y * 12.0));
+    float tick = floor(u_time * (5.0 + bass * 4.0));
+    float rnd = hash(cell + vec2(tick * 0.13, tick * 0.37));
+    float block = step(0.76 - bass * 0.18, rnd);
+    float scan = smoothstep(0.08, 0.0, abs(fract(p.y * 12.0) - 0.5));
+    float vGrid = smoothstep(0.05, 0.0, abs(fract(p.x * 8.0) - 0.5));
+    vec3 blockCol = rnd > 0.88 ? u_accentColor : u_secondaryColor;
+    col = u_bgColor + blockCol * block * (0.45 + trans * 0.55);
+    col += mix(u_accentColor, u_secondaryColor, 0.5) * max(scan, vGrid) * (0.28 + mid * 0.35);
+    float tear = step(0.94, hash(vec2(floor(v_uv.y * 28.0), tick))) * (0.3 + high * 0.6);
+    col += u_accentColor * tear;
   }
 
   float vig = smoothstep(0.24, 0.82, length(p * vec2(1.05, 0.76)));

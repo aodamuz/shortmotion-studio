@@ -1,19 +1,19 @@
 ---
-// Barra lateral izquierda con selector de pestañas
+// Barra lateral izquierda con selector de pestañas claro e intuitivo
 import MarkersPanel from "./MarkersPanel.astro";
 import MediaPanel from "./MediaPanel.astro";
 ---
 
 <aside class="w-sidebar lg:w-sidebar-lg shrink-0 border-r border-white/10 bg-studio-panel flex flex-col min-h-0">
   <!-- Sidebar Segmented Switcher -->
-  <div class="p-2.5 border-b border-white/10 flex items-center gap-1 bg-studio-bg">
+  <div class="p-2.5 border-b border-white/10 flex items-center gap-1.5 bg-studio-bg shrink-0">
     <button
       id="tab-markers"
       type="button"
       aria-pressed="true"
       class="flex-1 py-1.5 px-3 text-xs font-semibold rounded-md bg-studio-elevated text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
     >
-      Markers &amp; Script
+      Scenes &amp; FX
     </button>
     <button
       id="tab-media"
@@ -21,7 +21,7 @@ import MediaPanel from "./MediaPanel.astro";
       aria-pressed="false"
       class="flex-1 py-1.5 px-3 text-xs font-semibold rounded-md text-slate-400 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
     >
-      Media &amp; Audio
+      Audio &amp; Media
     </button>
   </div>
 

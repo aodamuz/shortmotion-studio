@@ -17,6 +17,10 @@ const VALID_BG_WORLDS: Record<BackgroundWorld, true> = {
   "solar-flare": true,
   "starfield-warp": true,
   "neon-equalizer": true,
+  "vortex-spiral": true,
+  "plasma-waves": true,
+  "retro-sunset": true,
+  "glitch-grid": true,
 };
 
 export function resolveBgWorld(
@@ -503,6 +507,7 @@ export function validateAndNormalizeProjectScript(raw: unknown): ProjectScript {
         highlightWords: Array.isArray(content.highlightWords)
           ? content.highlightWords.map(String)
           : [],
+        highlightStyle: String(content.highlightStyle || "pill"),
         subline: String(content.subline || ""),
         splitMode: content.splitMode === "chars" ? "chars" : "words",
         kineticStyle: String(content.kineticStyle || "slam"),
@@ -511,6 +516,9 @@ export function validateAndNormalizeProjectScript(raw: unknown): ProjectScript {
         secondaryColor: String(content.secondaryColor || "#38BDF8"),
         textColor: String(content.textColor || "#FFFFFF"),
         bgWorld: world,
+        bgSpeed: Number.isFinite(Number(content.bgSpeed))
+          ? clamp(Number(content.bgSpeed), 0.2, 3.0)
+          : 1.0,
         gridMode: String(content.gridMode || "beams"),
         mediaId: String(content.mediaId || ""),
         galleryMediaIds: Array.isArray(content.galleryMediaIds)
@@ -521,10 +529,38 @@ export function validateAndNormalizeProjectScript(raw: unknown): ProjectScript {
           ? clamp(Number(content.bgMediaOpacity), 0, 1)
           : 0.75,
         sceneEffect: String(content.sceneEffect || "none"),
+        sceneEffectIntensity: Number.isFinite(Number(content.sceneEffectIntensity))
+          ? clamp(Number(content.sceneEffectIntensity), 0, 2.0)
+          : 1.0,
+        particleStyle: String(content.particleStyle || "default"),
+        particleDensity: Number.isFinite(Number(content.particleDensity))
+          ? clamp(Number(content.particleDensity), 0, 2.0)
+          : 1.0,
+        ...(content.audioReactivity !== undefined &&
+        content.audioReactivity !== null &&
+        content.audioReactivity !== "" &&
+        Number.isFinite(Number(content.audioReactivity))
+          ? { audioReactivity: clamp(Number(content.audioReactivity), 0, 2.0) }
+          : {}),
         bgRotation: normalizeAngleDeg(content.bgRotation, 5),
         headlineRotation: normalizeAngleDeg(content.headlineRotation, 5),
         sublineRotation: normalizeAngleDeg(content.sublineRotation, 5),
         mediaRotation: normalizeAngleDeg(content.mediaRotation, 5),
+        headlineScale: Number.isFinite(Number(content.headlineScale))
+          ? clamp(Number(content.headlineScale), 0.5, 1.8)
+          : 1.0,
+        mediaScale: Number.isFinite(Number(content.mediaScale))
+          ? clamp(Number(content.mediaScale), 0.5, 1.8)
+          : 1.0,
+        headlineOffsetY: Number.isFinite(Number(content.headlineOffsetY))
+          ? clamp(Number(content.headlineOffsetY), -400, 400)
+          : 0,
+        sublineOffsetY: Number.isFinite(Number(content.sublineOffsetY))
+          ? clamp(Number(content.sublineOffsetY), -400, 400)
+          : 0,
+        mediaOffsetY: Number.isFinite(Number(content.mediaOffsetY))
+          ? clamp(Number(content.mediaOffsetY), -400, 400)
+          : 0,
       },
     };
   });

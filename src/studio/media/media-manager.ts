@@ -285,7 +285,7 @@ export class MediaManager {
     const saved = await this.persistAssetToContainer(file, "audio");
     const relPath = saved?.relativePath || `assets/audio/${safeName}`;
     const id = saved?.id || buildBundledAssetId("audio", `audio/${safeName}`);
-    const url = saved?.url || `/assets/audio/${encodeURIComponent(safeName)}`;
+    const url = saved?.url || URL.createObjectURL(file);
     const asset: MediaAsset = {
       id,
       name: saved?.name || formatAssetDisplayName(safeName),

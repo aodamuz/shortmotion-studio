@@ -274,4 +274,46 @@ test("portable JSON helpers sanitize filenames, collect asset IDs, and reject bl
   assert.equal(normalized.assetPaths, undefined);
 });
 
+test("expanded effects and per-scene flexibility fields normalize and clamp correctly", () => {
+  const base = createDefaultProjectScript();
+  base.markers[0].content.bgWorld = "retro-sunset";
+  base.markers[0].content.bgSpeed = 9.0;
+  base.markers[0].content.highlightStyle = "solid";
+  base.markers[0].content.sceneEffect = "hud-brackets";
+  base.markers[0].content.sceneEffectIntensity = 3.5;
+  base.markers[0].content.particleStyle = "bokeh";
+  base.markers[0].content.particleDensity = -1.0;
+  base.markers[0].content.audioReactivity = 1.6;
+  base.markers[0].content.headlineScale = 2.4;
+  base.markers[0].content.mediaScale = 0.2;
+  base.markers[0].content.headlineOffsetY = -999;
+  base.markers[0].content.sublineOffsetY = 999;
+  base.markers[0].content.mediaOffsetY = 120;
+
+  base.markers[1].content.bgWorld = "vortex-spiral";
+  base.markers[2].content.bgWorld = "plasma-waves";
+  base.markers[3].content.bgWorld = "glitch-grid";
+
+  const normalized = validateAndNormalizeProjectScript(base);
+  const c0 = normalized.markers[0].content;
+  assert.equal(c0.bgWorld, "retro-sunset");
+  assert.equal(c0.bgSpeed, 3.0);
+  assert.equal(c0.highlightStyle, "solid");
+  assert.equal(c0.sceneEffect, "hud-brackets");
+  assert.equal(c0.sceneEffectIntensity, 2.0);
+  assert.equal(c0.particleStyle, "bokeh");
+  assert.equal(c0.particleDensity, 0);
+  assert.equal(c0.audioReactivity, 1.6);
+  assert.equal(c0.headlineScale, 1.8);
+  assert.equal(c0.mediaScale, 0.5);
+  assert.equal(c0.headlineOffsetY, -400);
+  assert.equal(c0.sublineOffsetY, 400);
+  assert.equal(c0.mediaOffsetY, 120);
+
+  assert.equal(resolveBgWorld({ bgWorld: "vortex-spiral" }, "kinetic-hook"), "vortex-spiral");
+  assert.equal(resolveBgWorld({ bgWorld: "plasma-waves" }, "kinetic-hook"), "plasma-waves");
+  assert.equal(resolveBgWorld({ bgWorld: "glitch-grid" }, "kinetic-hook"), "glitch-grid");
+});
+
+
 

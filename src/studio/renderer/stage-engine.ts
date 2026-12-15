@@ -270,16 +270,17 @@ export class StageEngine {
       this.scenesLayer!.addChild(sceneContainer);
       this.scenesLayer!.addChild(portalMask);
 
+      const mediaOffsetY = Number(marker.content.mediaOffsetY) || 0;
       const mediaContainer = new PIXI.Container();
       if (isWide) {
         mediaContainer.position.set(
           marker.type === "cta-closer" ? W * 0.72 : W * 0.71,
-          CY
+          CY + mediaOffsetY
         );
       } else {
         mediaContainer.position.set(
           CX,
-          marker.type === "cta-closer" ? 1310 : 955
+          (marker.type === "cta-closer" ? 1310 : 955) + mediaOffsetY
         );
       }
 
@@ -441,29 +442,34 @@ export class StageEngine {
       const headlineObj = createKineticHeadline(marker);
       const sublineObj = createSublineGroup(marker);
 
+      const headlineOffsetY = Number(marker.content.headlineOffsetY) || 0;
+      const sublineOffsetY = Number(marker.content.sublineOffsetY) || 0;
+      const headlineScale = Number(marker.content.headlineScale) || 1;
+      headlineObj.container.scale.set(headlineScale);
+
       if (isWide) {
         if (mediaSprite && (marker.type === "product-showcase" || marker.type === "cta-closer")) {
-          headlineObj.container.position.set(W * 0.31, CY - 120);
-          sublineObj.container.position.set(W * 0.31, CY + 190);
+          headlineObj.container.position.set(W * 0.31, CY - 120 + headlineOffsetY);
+          sublineObj.container.position.set(W * 0.31, CY + 190 + sublineOffsetY);
         } else {
-          headlineObj.container.position.set(CX, CY - 95);
-          sublineObj.container.position.set(CX, CY + 235);
+          headlineObj.container.position.set(CX, CY - 95 + headlineOffsetY);
+          sublineObj.container.position.set(CX, CY + 235 + sublineOffsetY);
         }
       } else {
         if (mediaSprite && marker.type === "product-showcase") {
-          headlineObj.container.position.set(CX, 290);
+          headlineObj.container.position.set(CX, 290 + headlineOffsetY);
         } else if (marker.type === "cta-closer") {
-          headlineObj.container.position.set(CX, mediaSprite ? 320 : 560);
+          headlineObj.container.position.set(CX, (mediaSprite ? 320 : 560) + headlineOffsetY);
         } else {
-          headlineObj.container.position.set(CX, 840);
+          headlineObj.container.position.set(CX, 840 + headlineOffsetY);
         }
 
         if (marker.type === "product-showcase") {
-          sublineObj.container.position.set(CX, 1480);
+          sublineObj.container.position.set(CX, 1480 + sublineOffsetY);
         } else if (marker.type === "cta-closer") {
-          sublineObj.container.position.set(CX, mediaSprite ? 635 : 880);
+          sublineObj.container.position.set(CX, (mediaSprite ? 635 : 880) + sublineOffsetY);
         } else {
-          sublineObj.container.position.set(CX, 1320);
+          sublineObj.container.position.set(CX, 1320 + sublineOffsetY);
         }
       }
       sceneContainer.addChild(headlineObj.container);
@@ -751,6 +757,147 @@ export class StageEngine {
             },
             irisStart
           );
+        } else if (trans === "whip-vertical" && prevRecord) {
+          tl.set(sceneContainer, { visible: true, alpha: 1 }, st);
+          tl.fromTo(
+            prevRecord.container,
+            { y: CY },
+            {
+              y: -CY - 60,
+              duration: 0.28,
+              ease: "power3.in",
+              immediateRender: false,
+            },
+            Math.max(0, st - 0.26)
+          );
+          tl.set(prevRecord.container, { visible: false }, st + 0.02);
+          tl.fromTo(
+            sceneContainer,
+            { y: H + CY + 60 },
+            {
+              y: CY,
+              duration: 0.44,
+              ease: "expo.out",
+              immediateRender: false,
+            },
+            st
+          );
+        } else if (trans === "cross-dissolve" && prevRecord) {
+          const fadeDur = Math.min(0.6, dur * 0.4);
+          const fadeStart = Math.max(0, st - fadeDur * 0.5);
+          tl.set(sceneContainer, { visible: true, alpha: 0 }, fadeStart);
+          tl.fromTo(
+            prevRecord.container,
+            { alpha: 1 },
+            { alpha: 0, duration: fadeDur, ease: "power1.inOut", immediateRender: false },
+            fadeStart
+          );
+          tl.set(prevRecord.container, { visible: false }, fadeStart + fadeDur);
+          tl.fromTo(
+            sceneContainer,
+            { alpha: 0 },
+            { alpha: 1, duration: fadeDur, ease: "power1.inOut", immediateRender: false },
+            fadeStart
+          );
+        } else if (trans === "zoom-blur-out" && prevRecord) {
+          tl.set(sceneContainer, { visible: true, alpha: 0 }, st);
+          tl.fromTo(
+            prevRecord.container.scale,
+            { x: 1, y: 1 },
+            { x: 0.45, y: 0.45, duration: 0.28, ease: "power3.in", immediateRender: false },
+            Math.max(0, st - 0.24)
+          );
+          tl.fromTo(
+            prevRecord.container,
+            { alpha: 1 },
+            { alpha: 0, duration: 0.22, immediateRender: false },
+            Math.max(0, st - 0.2)
+          );
+          tl.set(prevRecord.container, { visible: false }, st + 0.02);
+          tl.fromTo(
+            sceneContainer.scale,
+            { x: 1.5, y: 1.5 },
+            { x: 1, y: 1, duration: 0.44, ease: "expo.out", immediateRender: false },
+            st
+          );
+          tl.fromTo(
+            sceneContainer,
+            { alpha: 0 },
+            { alpha: 1, duration: 0.28, ease: "power2.out", immediateRender: false },
+            st
+          );
+          tl.fromTo(
+            this.camState,
+            { portalBlur: 0 },
+            {
+              portalBlur: 6,
+              duration: 0.2,
+              yoyo: true,
+              repeat: 1,
+              ease: "power2.inOut",
+              immediateRender: false,
+            },
+            Math.max(0, st - 0.16)
+          );
+        } else if (trans === "diamond-wipe" && prevRecord) {
+          const diaProxy = { u: 0 };
+          const diaStart = Math.max(0, st - 0.16);
+          const diaDur = Math.min(0.55, dur * 0.4);
+          tl.set(sceneContainer, { visible: true, alpha: 1 }, diaStart);
+          tl.set(prevRecord.container, { visible: false, alpha: 0 }, diaStart + diaDur);
+          tl.fromTo(
+            diaProxy,
+            { u: 0 },
+            {
+              u: 1,
+              duration: diaDur,
+              ease: "power3.out",
+              immediateRender: false,
+              onUpdate: () => {
+                if (diaProxy.u > 0.01 && diaProxy.u < 0.98) {
+                  const s = Math.max(24, Math.hypot(CX, CY) * 1.45 * diaProxy.u);
+                  portalMask.clear();
+                  portalMask
+                    .poly([CX, CY - s, CX + s, CY, CX, CY + s, CX - s, CY])
+                    .closePath()
+                    .fill({ color: 0xffffff, alpha: 1 });
+                  portalMask.visible = true;
+                  sceneContainer.mask = portalMask;
+                } else {
+                  sceneContainer.mask = null;
+                  portalMask.visible = false;
+                }
+              },
+            },
+            diaStart
+          );
+        } else if (trans === "glitch-cut" && prevRecord) {
+          tl.set(prevRecord.container, { visible: false, alpha: 0 }, st);
+          tl.set(sceneContainer, { visible: true, alpha: 1, x: CX - 75 }, st);
+          tl.fromTo(
+            sceneContainer,
+            { x: CX - 75 },
+            {
+              x: CX,
+              duration: 0.24,
+              ease: "steps(4)",
+              immediateRender: false,
+            },
+            st
+          );
+          tl.fromTo(
+            this.camState,
+            { flashAlpha: 0 },
+            {
+              flashAlpha: 0.28,
+              duration: 0.08,
+              yoyo: true,
+              repeat: 1,
+              ease: "none",
+              immediateRender: false,
+            },
+            st
+          );
         } else {
           if (prevRecord) {
             tl.set(prevRecord.container, { visible: false, alpha: 0 }, st);
@@ -849,6 +996,66 @@ export class StageEngine {
           },
           st
         );
+      } else if (marker.camera === "pendulum") {
+        tl.fromTo(
+          this.camState,
+          { scale: 1.06, x: CX - 26, rotation: -0.04 },
+          {
+            scale: 1.06,
+            x: CX + 26,
+            rotation: 0.04,
+            duration: Math.max(0.8, dur * 0.5),
+            yoyo: true,
+            repeat: 1,
+            ease: "sine.inOut",
+            immediateRender: false,
+          },
+          st
+        );
+      } else if (marker.camera === "zoom-out-reveal") {
+        tl.fromTo(
+          this.camState,
+          { scale: 1.28, shakeAmp: 12 },
+          {
+            scale: 1.0,
+            shakeAmp: 0,
+            duration: Math.max(0.6, dur * 0.75),
+            ease: "power3.out",
+            immediateRender: false,
+          },
+          st
+        );
+      } else if (marker.camera === "handheld") {
+        tl.fromTo(
+          this.camState,
+          { scale: 1.04, x: CX - 10, y: CY + 8, rotation: -0.015 },
+          {
+            scale: 1.06,
+            x: CX + 12,
+            y: CY - 10,
+            rotation: 0.018,
+            duration: Math.max(0.6, dur * 0.5),
+            yoyo: true,
+            repeat: 1,
+            ease: "sine.inOut",
+            immediateRender: false,
+          },
+          st
+        );
+      } else if (marker.camera === "snap-tilt") {
+        tl.fromTo(
+          this.camState,
+          { scale: 1.12, rotation: 0.09, shakeAmp: 18 },
+          {
+            scale: 1.0,
+            rotation: 0,
+            shakeAmp: 0,
+            duration: 0.48,
+            ease: "back.out(1.7)",
+            immediateRender: false,
+          },
+          st
+        );
       } else {
         tl.fromTo(
           this.camState,
@@ -865,14 +1072,19 @@ export class StageEngine {
       }
 
       if (mediaSprite) {
+        const mediaTargetScale = Number(marker.content.mediaScale) || 1;
         tl.set(mediaContainer, { alpha: 0 }, 0);
-        tl.set(mediaContainer.scale, { x: 0.45, y: 0.45 }, 0);
+        tl.set(
+          mediaContainer.scale,
+          { x: 0.45 * mediaTargetScale, y: 0.45 * mediaTargetScale },
+          0
+        );
         tl.fromTo(
           mediaContainer.scale,
-          { x: 0.45, y: 0.45 },
+          { x: 0.45 * mediaTargetScale, y: 0.45 * mediaTargetScale },
           {
-            x: 1,
-            y: 1,
+            x: mediaTargetScale,
+            y: mediaTargetScale,
             duration: 0.65,
             ease: "elastic.out(1, 0.65)",
             immediateRender: false,
@@ -966,6 +1178,107 @@ export class StageEngine {
             },
             delay
           );
+        } else if (style === "fade-up") {
+          const targetY = u.node.y;
+          tl.set(u.node, { alpha: 0, y: targetY + 56 }, 0);
+          tl.fromTo(
+            u.node,
+            { alpha: 0, y: targetY + 56 },
+            {
+              alpha: 1,
+              y: targetY,
+              duration: 0.5,
+              ease: "power3.out",
+              immediateRender: false,
+            },
+            delay
+          );
+        } else if (style === "scale-fade") {
+          tl.set(u.node, { alpha: 0 }, 0);
+          tl.set(u.node.scale, { x: 0.58, y: 0.58 }, 0);
+          tl.fromTo(
+            u.node.scale,
+            { x: 0.58, y: 0.58 },
+            {
+              x: u.isHighlighted ? 1.08 : 1,
+              y: u.isHighlighted ? 1.08 : 1,
+              duration: 0.52,
+              ease: "power3.out",
+              immediateRender: false,
+            },
+            delay
+          );
+          tl.fromTo(
+            u.node,
+            { alpha: 0 },
+            {
+              alpha: 1,
+              duration: 0.42,
+              ease: "power2.out",
+              immediateRender: false,
+            },
+            delay
+          );
+        } else if (style === "blur-in") {
+          const targetY = u.node.y;
+          tl.set(u.node, { alpha: 0, y: targetY - 18 }, 0);
+          tl.set(u.node.scale, { x: 1.4, y: 1.4 }, 0);
+          tl.fromTo(
+            u.node.scale,
+            { x: 1.4, y: 1.4 },
+            {
+              x: u.isHighlighted ? 1.08 : 1,
+              y: u.isHighlighted ? 1.08 : 1,
+              duration: 0.48,
+              ease: "expo.out",
+              immediateRender: false,
+            },
+            delay
+          );
+          tl.fromTo(
+            u.node,
+            { alpha: 0, y: targetY - 18 },
+            {
+              alpha: 1,
+              y: targetY,
+              duration: 0.4,
+              ease: "power2.out",
+              immediateRender: false,
+            },
+            delay
+          );
+        } else if (style === "wave-rise") {
+          const targetY = u.node.y;
+          const dir = uIdx % 2 === 0 ? 1 : -1;
+          tl.set(u.node, { alpha: 0, y: targetY + 95 * dir, rotation: 0.12 * dir }, 0);
+          tl.fromTo(
+            u.node,
+            { alpha: 0, y: targetY + 95 * dir, rotation: 0.12 * dir },
+            {
+              alpha: 1,
+              y: targetY,
+              rotation: 0,
+              duration: 0.56,
+              ease: "elastic.out(1, 0.72)",
+              immediateRender: false,
+            },
+            delay
+          );
+        } else if (style === "type-slide") {
+          const targetX = u.node.x;
+          tl.set(u.node, { alpha: 0, x: targetX - 110 }, 0);
+          tl.fromTo(
+            u.node,
+            { alpha: 0, x: targetX - 110 },
+            {
+              alpha: 1,
+              x: targetX,
+              duration: 0.36,
+              ease: "power4.out",
+              immediateRender: false,
+            },
+            delay
+          );
         } else {
           tl.set(u.node, { alpha: 0, y: -24 }, 0);
           tl.set(u.node.scale, { x: 2.6, y: 2.6 }, 0);
@@ -1049,9 +1362,28 @@ export class StageEngine {
       isLight: cachedTheme.isLight,
     };
 
+    // Allow per-scene audio reactivity override
+    const sceneReact = marker.content.audioReactivity;
+    const effAudio: EffectiveAudioSample =
+      typeof sceneReact === "number" && Number.isFinite(sceneReact)
+        ? {
+            ...audio,
+            bass: audio.bass * (sceneReact / Math.max(0.001, audio.reactivity || 1)),
+            mid: audio.mid * (sceneReact / Math.max(0.001, audio.reactivity || 1)),
+            high: audio.high * (sceneReact / Math.max(0.001, audio.reactivity || 1)),
+            rms: audio.rms * (sceneReact / Math.max(0.001, audio.reactivity || 1)),
+            transient: audio.transient * (sceneReact / Math.max(0.001, audio.reactivity || 1)),
+            reactivity: sceneReact,
+          }
+        : audio;
+
+    const bgSpeed = Number.isFinite(marker.content.bgSpeed)
+      ? Math.max(0.2, Math.min(3.0, Number(marker.content.bgSpeed)))
+      : 1.0;
+
     if (this.bgShaderEngine) {
       this.bgShaderEngine.render({
-        time: t,
+        time: t * bgSpeed,
         worldIndex: cachedTheme.worldIndex,
         bgVec: cachedTheme.bgVec,
         accentVec: cachedTheme.accentVec,
@@ -1059,10 +1391,10 @@ export class StageEngine {
         bgHex: cachedTheme.bgHex,
         accentHex: cachedTheme.accentHex,
         secHex: cachedTheme.secHex,
-        bass: audio.bass,
-        mid: audio.mid,
-        high: audio.high,
-        transient: audio.transient,
+        bass: effAudio.bass,
+        mid: effAudio.mid,
+        high: effAudio.high,
+        transient: effAudio.transient,
         isLight: cachedTheme.isLight,
       });
     }
@@ -1087,16 +1419,16 @@ export class StageEngine {
       renderVectorBackground(
         this.bgGraphics,
         this.bgAdditiveGraphics,
-        t,
+        t * bgSpeed,
         marker,
-        audio,
+        effAudio,
         theme,
         this.stageWidth,
         this.stageHeight
       );
     }
 
-    this.syncMediaAnd25DAtTime(t, audio, isExporting);
+    this.syncMediaAnd25DAtTime(t, effAudio, isExporting);
 
     if (this.particleGraphics) {
       renderDeterministicParticles(
@@ -1105,7 +1437,7 @@ export class StageEngine {
         t,
         activeState,
         script.markers[0],
-        audio,
+        effAudio,
         theme,
         this.stageWidth,
         this.stageHeight
@@ -1117,15 +1449,16 @@ export class StageEngine {
         this.effectOverlayGraphics,
         marker.content.sceneEffect || "none",
         t,
-        audio,
+        effAudio,
         cachedTheme.accentCol,
         cachedTheme.secCol,
         this.stageWidth,
-        this.stageHeight
+        this.stageHeight,
+        marker.content.sceneEffectIntensity ?? 1.0
       );
     }
 
-    this.applyCameraAndOverlays(t, audio, isExporting);
+    this.applyCameraAndOverlays(t, effAudio, isExporting);
 
     if (this.app?.renderer) {
       this.app.renderer.render(this.app.stage);

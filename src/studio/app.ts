@@ -327,16 +327,53 @@ class ShortMotionStudio {
     if (this.dom.editBgWorld) {
       this.dom.editBgWorld.value = marker.content.bgWorld || "sonic-shockwave";
     }
+    const bgSpeed = Number.isFinite(marker.content.bgSpeed)
+      ? clamp(Number(marker.content.bgSpeed), 0.2, 3)
+      : 1;
+    if (this.dom.editBgSpeed) this.dom.editBgSpeed.value = String(bgSpeed);
+    if (this.dom.editBgSpeedLabel) {
+      this.dom.editBgSpeedLabel.textContent = `${bgSpeed.toFixed(1)}×`;
+    }
     if (this.dom.editKineticStyle) {
       this.dom.editKineticStyle.value = marker.content.kineticStyle || "slam";
     }
+    if (this.dom.editHighlightStyle) {
+      this.dom.editHighlightStyle.value = marker.content.highlightStyle || "pill";
+    }
     if (this.dom.editSceneEffect) {
       this.dom.editSceneEffect.value = marker.content.sceneEffect || "none";
+    }
+    const fxInt = Number.isFinite(marker.content.sceneEffectIntensity)
+      ? clamp(Number(marker.content.sceneEffectIntensity), 0, 2)
+      : 1;
+    if (this.dom.editSceneEffectIntensity) {
+      this.dom.editSceneEffectIntensity.value = String(fxInt);
+    }
+    if (this.dom.editSceneEffectIntensityLabel) {
+      this.dom.editSceneEffectIntensityLabel.textContent = `${Math.round(fxInt * 100)}%`;
+    }
+    if (this.dom.editParticleStyle) {
+      this.dom.editParticleStyle.value = marker.content.particleStyle || "default";
+    }
+    const pDens = Number.isFinite(marker.content.particleDensity)
+      ? clamp(Number(marker.content.particleDensity), 0, 2)
+      : 1;
+    if (this.dom.editParticleDensity) {
+      this.dom.editParticleDensity.value = String(pDens);
+    }
+    if (this.dom.editParticleDensityLabel) {
+      this.dom.editParticleDensityLabel.textContent = `${Math.round(pDens * 100)}%`;
     }
     if (this.dom.editAudioReactivity) {
       this.dom.editAudioReactivity.value = String(
         this.script.audioReactivity ?? 1
       );
+    }
+    if (this.dom.editSceneAudioReactivity) {
+      this.dom.editSceneAudioReactivity.value =
+        typeof marker.content.audioReactivity === "number"
+          ? String(marker.content.audioReactivity)
+          : "";
     }
     if (this.dom.editMediaId) {
       this.dom.editMediaId.value = marker.content.mediaId || "";
@@ -354,6 +391,31 @@ class ShortMotionStudio {
     if (this.dom.editBgMediaOpacityLabel) {
       this.dom.editBgMediaOpacityLabel.textContent = `${Math.round(bgOp * 100)}%`;
     }
+    const hScale = Number.isFinite(marker.content.headlineScale)
+      ? clamp(Number(marker.content.headlineScale), 0.5, 1.8)
+      : 1;
+    const mScale = Number.isFinite(marker.content.mediaScale)
+      ? clamp(Number(marker.content.mediaScale), 0.5, 1.8)
+      : 1;
+    const hOffY = Number.isFinite(marker.content.headlineOffsetY)
+      ? clamp(Number(marker.content.headlineOffsetY), -400, 400)
+      : 0;
+    const sOffY = Number.isFinite(marker.content.sublineOffsetY)
+      ? clamp(Number(marker.content.sublineOffsetY), -400, 400)
+      : 0;
+    const mOffY = Number.isFinite(marker.content.mediaOffsetY)
+      ? clamp(Number(marker.content.mediaOffsetY), -400, 400)
+      : 0;
+    if (this.dom.editHeadlineScale) this.dom.editHeadlineScale.value = String(hScale);
+    if (this.dom.editHeadlineScaleLabel) this.dom.editHeadlineScaleLabel.textContent = `${hScale.toFixed(2)}×`;
+    if (this.dom.editMediaScale) this.dom.editMediaScale.value = String(mScale);
+    if (this.dom.editMediaScaleLabel) this.dom.editMediaScaleLabel.textContent = `${mScale.toFixed(2)}×`;
+    if (this.dom.editHeadlineOffsetY) this.dom.editHeadlineOffsetY.value = String(hOffY);
+    if (this.dom.editHeadlineOffsetYLabel) this.dom.editHeadlineOffsetYLabel.textContent = `${hOffY}px`;
+    if (this.dom.editSublineOffsetY) this.dom.editSublineOffsetY.value = String(sOffY);
+    if (this.dom.editSublineOffsetYLabel) this.dom.editSublineOffsetYLabel.textContent = `${sOffY}px`;
+    if (this.dom.editMediaOffsetY) this.dom.editMediaOffsetY.value = String(mOffY);
+    if (this.dom.editMediaOffsetYLabel) this.dom.editMediaOffsetYLabel.textContent = `${mOffY}px`;
     const bgRot = normalizeAngleDeg(marker.content.bgRotation, 5);
     const headlineRot = normalizeAngleDeg(marker.content.headlineRotation, 5);
     const sublineRot = normalizeAngleDeg(marker.content.sublineRotation, 5);
@@ -401,8 +463,44 @@ class ShortMotionStudio {
     marker.content.subline = this.dom.editSubline?.value || "";
     marker.content.bgWorld = (this.dom.editBgWorld?.value ||
       "sonic-shockwave") as BackgroundWorld;
+    const parsedBgSpeed = Number.parseFloat(this.dom.editBgSpeed?.value ?? "1");
+    marker.content.bgSpeed = Number.isFinite(parsedBgSpeed)
+      ? clamp(parsedBgSpeed, 0.2, 3)
+      : 1;
+    if (this.dom.editBgSpeedLabel) {
+      this.dom.editBgSpeedLabel.textContent = `${marker.content.bgSpeed.toFixed(1)}×`;
+    }
     marker.content.kineticStyle = this.dom.editKineticStyle?.value || "slam";
+    marker.content.highlightStyle = this.dom.editHighlightStyle?.value || "pill";
     marker.content.sceneEffect = this.dom.editSceneEffect?.value || "none";
+    const parsedFxInt = Number.parseFloat(
+      this.dom.editSceneEffectIntensity?.value ?? "1"
+    );
+    marker.content.sceneEffectIntensity = Number.isFinite(parsedFxInt)
+      ? clamp(parsedFxInt, 0, 2)
+      : 1;
+    if (this.dom.editSceneEffectIntensityLabel) {
+      this.dom.editSceneEffectIntensityLabel.textContent = `${Math.round(marker.content.sceneEffectIntensity * 100)}%`;
+    }
+    marker.content.particleStyle = this.dom.editParticleStyle?.value || "default";
+    const parsedPDens = Number.parseFloat(
+      this.dom.editParticleDensity?.value ?? "1"
+    );
+    marker.content.particleDensity = Number.isFinite(parsedPDens)
+      ? clamp(parsedPDens, 0, 2)
+      : 1;
+    if (this.dom.editParticleDensityLabel) {
+      this.dom.editParticleDensityLabel.textContent = `${Math.round(marker.content.particleDensity * 100)}%`;
+    }
+    const rawSceneReact = this.dom.editSceneAudioReactivity?.value ?? "";
+    if (rawSceneReact === "") {
+      delete marker.content.audioReactivity;
+    } else {
+      const parsedSceneReact = Number.parseFloat(rawSceneReact);
+      if (Number.isFinite(parsedSceneReact)) {
+        marker.content.audioReactivity = clamp(parsedSceneReact, 0, 2);
+      }
+    }
 
     const nextMediaId = this.dom.editMediaId?.value || "";
     if (nextMediaId !== marker.content.mediaId) {
@@ -419,6 +517,31 @@ class ShortMotionStudio {
     if (this.dom.editBgMediaOpacityLabel) {
       this.dom.editBgMediaOpacityLabel.textContent = `${Math.round(marker.content.bgMediaOpacity * 100)}%`;
     }
+    const parsedHScale = Number.parseFloat(this.dom.editHeadlineScale?.value ?? "1");
+    marker.content.headlineScale = Number.isFinite(parsedHScale)
+      ? clamp(parsedHScale, 0.5, 1.8)
+      : 1;
+    const parsedMScale = Number.parseFloat(this.dom.editMediaScale?.value ?? "1");
+    marker.content.mediaScale = Number.isFinite(parsedMScale)
+      ? clamp(parsedMScale, 0.5, 1.8)
+      : 1;
+    const parsedHOffY = Number.parseFloat(this.dom.editHeadlineOffsetY?.value ?? "0");
+    marker.content.headlineOffsetY = Number.isFinite(parsedHOffY)
+      ? clamp(parsedHOffY, -400, 400)
+      : 0;
+    const parsedSOffY = Number.parseFloat(this.dom.editSublineOffsetY?.value ?? "0");
+    marker.content.sublineOffsetY = Number.isFinite(parsedSOffY)
+      ? clamp(parsedSOffY, -400, 400)
+      : 0;
+    const parsedMOffY = Number.parseFloat(this.dom.editMediaOffsetY?.value ?? "0");
+    marker.content.mediaOffsetY = Number.isFinite(parsedMOffY)
+      ? clamp(parsedMOffY, -400, 400)
+      : 0;
+    if (this.dom.editHeadlineScaleLabel) this.dom.editHeadlineScaleLabel.textContent = `${marker.content.headlineScale.toFixed(2)}×`;
+    if (this.dom.editMediaScaleLabel) this.dom.editMediaScaleLabel.textContent = `${marker.content.mediaScale.toFixed(2)}×`;
+    if (this.dom.editHeadlineOffsetYLabel) this.dom.editHeadlineOffsetYLabel.textContent = `${marker.content.headlineOffsetY}px`;
+    if (this.dom.editSublineOffsetYLabel) this.dom.editSublineOffsetYLabel.textContent = `${marker.content.sublineOffsetY}px`;
+    if (this.dom.editMediaOffsetYLabel) this.dom.editMediaOffsetYLabel.textContent = `${marker.content.mediaOffsetY}px`;
     marker.content.bgRotation = normalizeAngleDeg(this.dom.editBgRotation?.value, 5);
     marker.content.headlineRotation = normalizeAngleDeg(this.dom.editHeadlineRotation?.value, 5);
     marker.content.sublineRotation = normalizeAngleDeg(this.dom.editSublineRotation?.value, 5);
@@ -709,23 +832,41 @@ class ShortMotionStudio {
   }
 
   private async handleAudioFileUpload(file: File): Promise<void> {
+    const wasPlaying = this.isPlaying;
+    if (wasPlaying) this.stopPlayback();
+    if (this.dom.audioStatusText) {
+      this.dom.audioStatusText.textContent = `Loading ${file.name}...`;
+    }
     try {
       const state = await this.audioManager.loadFromFile(file);
       const audioAsset = await this.mediaManager.registerAudioFile(file);
       this.script.audioAssetId = audioAsset.id;
       this.script.audioPath = audioAsset.relativePath
         ? `/${audioAsset.relativePath.replace(/^\/+/, "")}`
-        : audioAsset.url;
+        : undefined;
       this.refreshMediaLibraryUI();
-      const dur = state.buffer?.duration ?? state.bank?.duration ?? 0;
+      const dur =
+        state.buffer?.duration ??
+        state.bank?.duration ??
+        (Number.isFinite(state.element?.duration) ? state.element!.duration : 0);
       const savedLabel =
         audioAsset.source === "container"
-          ? `Saved in assets/audio: ${audioAsset.fileName || file.name}`
-          : `Loaded: ${file.name}`;
-      this.updateAudioUI(`${savedLabel} (${dur.toFixed(1)}s)`, true);
-    } catch {
+          ? `Active: ${audioAsset.name}`
+          : `Active (session): ${file.name}`;
+      const durLabel = dur > 0 ? ` (${dur.toFixed(1)}s)` : "";
+      const fallbackNote = state.bank ? "" : " · audio-only";
+      this.updateAudioUI(`${savedLabel}${durLabel}${fallbackNote}`, true);
+      if (wasPlaying) {
+        this.startPlayback();
+      }
+    } catch (err) {
+      console.error("Audio upload failed:", err);
       if (this.dom.audioStatusText) {
-        this.dom.audioStatusText.textContent = "Unable to decode audio file.";
+        this.dom.audioStatusText.textContent = `Unable to load ${file.name}. Try MP3, WAV, or OGG.`;
+      }
+    } finally {
+      if (this.dom.audioFileInput) {
+        this.dom.audioFileInput.value = "";
       }
     }
   }
@@ -900,6 +1041,38 @@ class ShortMotionStudio {
     this.syncInspectorInputs();
   }
 
+  private getAudioDuration(): number {
+    const st = this.audioManager.state;
+    const elDur = st.element?.duration;
+    if (typeof elDur === "number" && Number.isFinite(elDur) && elDur > 0) {
+      return elDur;
+    }
+    return st.buffer?.duration ?? st.bank?.duration ?? 0;
+  }
+
+  private syncAudioElementToTime(t: number, ensurePlay = false): void {
+    const audioEl = this.audioManager.state.element;
+    if (!audioEl) return;
+    const audioDur = this.getAudioDuration();
+    const shouldLoop = Boolean(this.audioManager.state.isDemo || audioEl.loop);
+    if (audioDur > 0) {
+      if (shouldLoop) {
+        audioEl.currentTime = t % audioDur;
+      } else if (t >= audioDur) {
+        audioEl.currentTime = audioDur;
+        audioEl.pause();
+        return;
+      } else {
+        audioEl.currentTime = Math.max(0, t);
+      }
+    } else {
+      audioEl.currentTime = Math.max(0, t);
+    }
+    if (ensurePlay) {
+      audioEl.play().catch(() => {});
+    }
+  }
+
   private startPlayback(): void {
     if (this.exporter.isExporting || this.isPlaying) return;
     if (this.currentTime >= this.script.duration - 0.01) {
@@ -912,14 +1085,7 @@ class ShortMotionStudio {
     if (this.dom.playPauseLabel) this.dom.playPauseLabel.textContent = "Pause";
     this.dom.btnPlayPause?.setAttribute("aria-label", "Pause preview");
 
-    const audioEl = this.audioManager.state.element;
-    if (audioEl) {
-      audioEl.currentTime = Math.min(
-        this.currentTime,
-        audioEl.duration || this.currentTime
-      );
-      audioEl.play().catch(() => {});
-    }
+    this.syncAudioElementToTime(this.currentTime, true);
     requestAnimationFrame((now) => this.playbackStep(now));
   }
 
@@ -940,12 +1106,27 @@ class ShortMotionStudio {
     if (nextT >= this.script.duration) {
       if (this.loopEnabled) {
         nextT = 0;
-        const audioEl = this.audioManager.state.element;
-        if (audioEl) audioEl.currentTime = 0;
+        this.syncAudioElementToTime(0, true);
       } else {
         this.renderAtTime(this.script.duration);
         this.stopPlayback();
         return;
+      }
+    } else {
+      const audioEl = this.audioManager.state.element;
+      if (audioEl && !audioEl.muted) {
+        const audioDur = this.getAudioDuration();
+        const shouldLoop = Boolean(this.audioManager.state.isDemo || audioEl.loop);
+        if (audioDur > 0 && (shouldLoop || nextT < audioDur - 0.05)) {
+          const targetT = shouldLoop ? nextT % audioDur : nextT;
+          const drift = Math.abs(audioEl.currentTime - targetT);
+          if (drift > 0.35 && drift < audioDur - 0.35) {
+            audioEl.currentTime = targetT;
+          }
+          if (audioEl.paused) {
+            audioEl.play().catch(() => {});
+          }
+        }
       }
     }
     this.renderAtTime(nextT);
@@ -1146,12 +1327,23 @@ class ShortMotionStudio {
       this.dom.editHeadline,
       this.dom.editSubline,
       this.dom.editBgWorld,
+      this.dom.editBgSpeed,
       this.dom.editKineticStyle,
+      this.dom.editHighlightStyle,
       this.dom.editSceneEffect,
+      this.dom.editSceneEffectIntensity,
+      this.dom.editParticleStyle,
+      this.dom.editParticleDensity,
       this.dom.editAudioReactivity,
+      this.dom.editSceneAudioReactivity,
       this.dom.editMediaId,
       this.dom.editBgMediaId,
       this.dom.editBgMediaOpacity,
+      this.dom.editHeadlineScale,
+      this.dom.editMediaScale,
+      this.dom.editHeadlineOffsetY,
+      this.dom.editSublineOffsetY,
+      this.dom.editMediaOffsetY,
       this.dom.editBgRotation,
       this.dom.editHeadlineRotation,
       this.dom.editSublineRotation,
@@ -1163,12 +1355,23 @@ class ShortMotionStudio {
     for (const el of inspectorInputs) {
       el?.addEventListener("change", () => this.applyInspectorEdit());
     }
-    this.dom.editBgMediaOpacity?.addEventListener("input", () => {
-      if (this.dom.editBgMediaOpacityLabel && this.dom.editBgMediaOpacity) {
-        this.dom.editBgMediaOpacityLabel.textContent = `${Math.round(Number(this.dom.editBgMediaOpacity.value) * 100)}%`;
-      }
-      this.applyInspectorEdit();
-    });
+    const liveSliders: Array<[HTMLInputElement | null, HTMLElement | null, (v: string) => string]> = [
+      [this.dom.editBgMediaOpacity, this.dom.editBgMediaOpacityLabel, (v) => `${Math.round(Number(v) * 100)}%`],
+      [this.dom.editBgSpeed, this.dom.editBgSpeedLabel, (v) => `${Number(v).toFixed(1)}×`],
+      [this.dom.editSceneEffectIntensity, this.dom.editSceneEffectIntensityLabel, (v) => `${Math.round(Number(v) * 100)}%`],
+      [this.dom.editParticleDensity, this.dom.editParticleDensityLabel, (v) => `${Math.round(Number(v) * 100)}%`],
+      [this.dom.editHeadlineScale, this.dom.editHeadlineScaleLabel, (v) => `${Number(v).toFixed(2)}×`],
+      [this.dom.editMediaScale, this.dom.editMediaScaleLabel, (v) => `${Number(v).toFixed(2)}×`],
+      [this.dom.editHeadlineOffsetY, this.dom.editHeadlineOffsetYLabel, (v) => `${Math.round(Number(v))}px`],
+      [this.dom.editSublineOffsetY, this.dom.editSublineOffsetYLabel, (v) => `${Math.round(Number(v))}px`],
+      [this.dom.editMediaOffsetY, this.dom.editMediaOffsetYLabel, (v) => `${Math.round(Number(v))}px`],
+    ];
+    for (const [input, label, fmt] of liveSliders) {
+      input?.addEventListener("input", () => {
+        if (label) label.textContent = fmt(input.value);
+        this.applyInspectorEdit();
+      });
+    }
     const rotationControls: Array<[HTMLInputElement | null, HTMLElement | null]> = [
       [this.dom.editBgRotation, this.dom.editBgRotationLabel],
       [this.dom.editHeadlineRotation, this.dom.editHeadlineRotationLabel],
@@ -1280,7 +1483,27 @@ class ShortMotionStudio {
 
     const handleFiles = async (files: FileList | null) => {
       if (!files?.length) return;
-      await this.mediaManager.ingestFiles(files, this.activeAssetFilter);
+      const arr = Array.from(files);
+      const audioFiles = arr.filter(
+        (f) =>
+          f.type.startsWith("audio/") ||
+          /\.(mp3|wav|m4a|ogg|aac|flac)$/i.test(f.name)
+      );
+      const nonAudioFiles = arr.filter((f) => !audioFiles.includes(f));
+
+      if (nonAudioFiles.length > 0) {
+        await this.mediaManager.ingestFiles(
+          nonAudioFiles,
+          this.activeAssetFilter
+        );
+      }
+      if (audioFiles.length > 0) {
+        // Automatically activate the uploaded audio file as the project track
+        await this.handleAudioFileUpload(audioFiles[0]);
+      }
+      if (this.dom.mediaFileInput) {
+        this.dom.mediaFileInput.value = "";
+      }
       this.refreshMediaLibraryUI();
       this.rebuildEngine();
     };

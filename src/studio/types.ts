@@ -9,7 +9,11 @@ export type BackgroundWorld =
   | "cyber-matrix"
   | "solar-flare"
   | "starfield-warp"
-  | "neon-equalizer";
+  | "neon-equalizer"
+  | "vortex-spiral"
+  | "plasma-waves"
+  | "retro-sunset"
+  | "glitch-grid";
 
 export type SceneType =
   | "kinetic-hook"
@@ -22,9 +26,14 @@ export type TransitionType =
   | "impact-zoom"
   | "portal-x1000"
   | "whip-slide"
+  | "whip-vertical"
   | "flash-cut"
   | "spin-zoom"
-  | "iris-reveal";
+  | "iris-reveal"
+  | "cross-dissolve"
+  | "zoom-blur-out"
+  | "diamond-wipe"
+  | "glitch-cut";
 
 export type CameraRigType =
   | "shake-impact"
@@ -33,7 +42,11 @@ export type CameraRigType =
   | "punch-hold"
   | "dutch-swing"
   | "pulse-bounce"
-  | "slow-drift";
+  | "slow-drift"
+  | "pendulum"
+  | "zoom-out-reveal"
+  | "handheld"
+  | "snap-tilt";
 
 export type SceneEffectOverlay =
   | "none"
@@ -42,7 +55,26 @@ export type SceneEffectOverlay =
   | "chromatic-pulse"
   | "letterbox"
   | "film-grain"
-  | "glow-bloom";
+  | "glow-bloom"
+  | "hud-brackets"
+  | "speed-lines"
+  | "spotlight"
+  | "prism-border"
+  | "halftone-dots"
+  | "glitch-bars";
+
+export type ParticleStyle =
+  | "default"
+  | "sparks"
+  | "bokeh"
+  | "snow"
+  | "none";
+
+export type HighlightStyle =
+  | "pill"
+  | "underline"
+  | "solid"
+  | "plain";
 
 export type SplitMode = "words" | "chars";
 export type KineticStyle =
@@ -50,7 +82,12 @@ export type KineticStyle =
   | "mask-reveal"
   | "elastic-pop"
   | "glitch-snap"
-  | "drop-bounce";
+  | "drop-bounce"
+  | "fade-up"
+  | "scale-fade"
+  | "blur-in"
+  | "wave-rise"
+  | "type-slide";
 export type ExportMode = "mp4" | "webm";
 export type VideoAspectRatio = "9:16" | "16:9";
 export type AssetCategory =
@@ -96,6 +133,7 @@ export interface BundledAssetsManifest {
 export interface SceneContent {
   headline: string;
   highlightWords: string[];
+  highlightStyle?: HighlightStyle | string;
   subline: string;
   splitMode: SplitMode;
   kineticStyle: KineticStyle | string;
@@ -104,16 +142,26 @@ export interface SceneContent {
   secondaryColor: string;
   textColor: string;
   bgWorld: BackgroundWorld;
+  bgSpeed?: number;
   gridMode: string;
   mediaId: string;
   galleryMediaIds: string[];
   bgMediaId?: string;
   bgMediaOpacity?: number;
   sceneEffect?: SceneEffectOverlay | string;
+  sceneEffectIntensity?: number;
+  particleStyle?: ParticleStyle | string;
+  particleDensity?: number;
+  audioReactivity?: number;
   bgRotation?: number;
   headlineRotation?: number;
   sublineRotation?: number;
   mediaRotation?: number;
+  headlineScale?: number;
+  mediaScale?: number;
+  headlineOffsetY?: number;
+  sublineOffsetY?: number;
+  mediaOffsetY?: number;
 }
 
 export interface SceneMarker {
@@ -441,9 +489,18 @@ export interface StudioDomRefs {
   editHeadline: HTMLInputElement | null;
   editSubline: HTMLInputElement | null;
   editBgWorld: HTMLSelectElement | null;
+  editBgSpeed: HTMLInputElement | null;
+  editBgSpeedLabel: HTMLElement | null;
   editKineticStyle: HTMLSelectElement | null;
+  editHighlightStyle: HTMLSelectElement | null;
   editSceneEffect: HTMLSelectElement | null;
+  editSceneEffectIntensity: HTMLInputElement | null;
+  editSceneEffectIntensityLabel: HTMLElement | null;
+  editParticleStyle: HTMLSelectElement | null;
+  editParticleDensity: HTMLInputElement | null;
+  editParticleDensityLabel: HTMLElement | null;
   editAudioReactivity: HTMLSelectElement | null;
+  editSceneAudioReactivity: HTMLSelectElement | null;
   editMediaId: HTMLSelectElement | null;
   editBgMediaId: HTMLSelectElement | null;
   editBgMediaOpacity: HTMLInputElement | null;
@@ -456,6 +513,16 @@ export interface StudioDomRefs {
   editSublineRotationLabel: HTMLElement | null;
   editMediaRotation: HTMLInputElement | null;
   editMediaRotationLabel: HTMLElement | null;
+  editHeadlineScale: HTMLInputElement | null;
+  editHeadlineScaleLabel: HTMLElement | null;
+  editMediaScale: HTMLInputElement | null;
+  editMediaScaleLabel: HTMLElement | null;
+  editHeadlineOffsetY: HTMLInputElement | null;
+  editHeadlineOffsetYLabel: HTMLElement | null;
+  editSublineOffsetY: HTMLInputElement | null;
+  editSublineOffsetYLabel: HTMLElement | null;
+  editMediaOffsetY: HTMLInputElement | null;
+  editMediaOffsetYLabel: HTMLElement | null;
   editBgColor: HTMLInputElement | null;
   editAccentColor: HTMLInputElement | null;
   editSecondaryColor: HTMLInputElement | null;

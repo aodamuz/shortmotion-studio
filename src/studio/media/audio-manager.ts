@@ -54,10 +54,21 @@ export class AudioManager {
   public disposeCurrent(): void {
     if (this.state.element) {
       this.state.element.pause();
+      this.state.element.src = "";
     }
-    if (this.state.url) {
+    if (this.state.url && this.state.url.startsWith("blob:")) {
       URL.revokeObjectURL(this.state.url);
     }
+  }
+
+  public createAudioElement(url: string, loop = false): HTMLAudioElement {
+    const audioEl = new Audio();
+    audioEl.preload = "auto";
+    audioEl.loop = loop;
+    audioEl.muted = this.state.muted;
+    audioEl.src = url;
+    audioEl.load();
+    return audioEl;
   }
 
   public loadDemoBeat(durationSec: number): GuideAudioState {
@@ -71,9 +82,7 @@ export class AudioManager {
     );
     const wavBuffer = encodeMonoWavBuffer(pcm.samples, pcm.sampleRate);
     const url = URL.createObjectURL(new Blob([wavBuffer], { type: "audio/wav" }));
-    const audioEl = new Audio(url);
-    audioEl.preload = "auto";
-    audioEl.muted = this.state.muted;
+    const audioEl = this.createAudioElement(url, true);
 
     this.state = {
       fileName: "AERO-X1 Demo Beat (128 BPM)",
@@ -94,44 +103,72 @@ export class AudioManager {
     url: string,
     fileName: string
   ): Promise<GuideAudioState> {
+    let decoded: AudioBuffer | null = null;
+    let bank: GuideAudioState["bank"] = null;
     const AudioCtx =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext: typeof AudioContext })
         .webkitAudioContext;
-    const audioCtx = new AudioCtx();
-    try {
-      const decoded = await audioCtx.decodeAudioData(arrayBuf);
-      const bank = analyzePCMToEnvelopeBank(
-        decoded.getChannelData(0),
-        decoded.sampleRate,
-        decoded.duration
-      );
-      this.disposeCurrent();
-      const audioEl = new Audio(url);
-      audioEl.preload = "auto";
-      audioEl.muted = this.state.muted;
 
-      this.state = {
-        fileName,
-        url,
-        buffer: decoded,
-        element: audioEl,
-        peaks: bank.peaks,
-        bassPeaks: bank.bassPeaks,
-        bank,
-        muted: this.state.muted,
-        isDemo: false,
-      };
-      return this.state;
-    } finally {
-      await audioCtx.close();
+    if (AudioCtx) {
+      const audioCtx = new AudioCtx();
+      try {
+        // Clone buffer so decodeAudioData never neuters the caller's copy
+        decoded = await audioCtx.decodeAudioData(arrayBuf.slice(0));
+        bank = analyzePCMToEnvelopeBank(
+          decoded.getChannelData(0),
+          decoded.sampleRate,
+          decoded.duration
+        );
+      } catch (err) {
+        console.warn("AudioContext decode fallback to HTMLAudioElement:", err);
+      } finally {
+        await audioCtx.close().catch(() => {});
+      }
     }
+
+    this.disposeCurrent();
+    const audioEl = this.createAudioElement(url, false);
+
+    // If Web Audio decoding failed, still wait briefly for HTMLAudioElement metadata
+    if (!decoded) {
+      await new Promise<void>((resolve) => {
+        if (audioEl.readyState >= 1) {
+          resolve();
+          return;
+        }
+        const done = () => {
+          audioEl.removeEventListener("loadedmetadata", done);
+          audioEl.removeEventListener("error", done);
+          resolve();
+        };
+        audioEl.addEventListener("loadedmetadata", done, { once: true });
+        audioEl.addEventListener("error", done, { once: true });
+        window.setTimeout(done, 1500);
+      });
+    }
+
+    this.state = {
+      fileName,
+      url,
+      buffer: decoded,
+      element: audioEl,
+      peaks: bank?.peaks ?? null,
+      bassPeaks: bank?.bassPeaks ?? null,
+      bank,
+      muted: this.state.muted,
+      isDemo: false,
+    };
+    return this.state;
   }
 
   public async loadFromFile(file: File): Promise<GuideAudioState> {
     const url = URL.createObjectURL(file);
     try {
       const arrayBuf = await file.arrayBuffer();
+      if (arrayBuf.byteLength === 0) {
+        throw new Error("Empty audio file.");
+      }
       return await this.decodeAndBuildState(arrayBuf, url, file.name);
     } catch (err) {
       URL.revokeObjectURL(url);
@@ -192,13 +229,16 @@ export class AudioManager {
       if (!res.ok) return false;
       const arrayBuf = await res.arrayBuffer();
       if (arrayBuf.byteLength <= 44) return false;
-      const mimeType = fileName.toLowerCase().endsWith(".mp3")
+      const lower = fileName.toLowerCase();
+      const mimeType = lower.endsWith(".mp3")
         ? "audio/mpeg"
-        : fileName.toLowerCase().endsWith(".ogg")
+        : lower.endsWith(".ogg")
           ? "audio/ogg"
-          : fileName.toLowerCase().endsWith(".m4a")
+          : lower.endsWith(".m4a") || lower.endsWith(".aac")
             ? "audio/mp4"
-            : "audio/wav";
+            : lower.endsWith(".flac")
+              ? "audio/flac"
+              : "audio/wav";
       const objUrl = URL.createObjectURL(
         new Blob([arrayBuf], { type: mimeType })
       );

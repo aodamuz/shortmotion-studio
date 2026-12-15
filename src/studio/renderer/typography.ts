@@ -106,20 +106,45 @@ export function createKineticHeadline(marker: SceneMarker): KineticHeadlineObj {
         });
         wordText.anchor.set(0.5);
         const wordWrap = new PIXI.Container();
-        if (isHighlighted && marker.type !== "portal-climax") {
-          const pillBar = new PIXI.Graphics();
-          pillBar
-            .roundRect(
-              -wordText.width / 2 - 18,
-              -baseFontSize * 0.56,
-              wordText.width + 36,
-              baseFontSize * 1.12,
-              14
-            )
-            .fill({ color: 0x070910, alpha: 0.68 })
-            .fill({ color: accentColorInt, alpha: 0.16 })
-            .stroke({ color: accentColorInt, width: 2.5, alpha: 0.85 });
-          wordWrap.addChild(pillBar);
+        const highlightStyle = content.highlightStyle || "pill";
+        if (isHighlighted && marker.type !== "portal-climax" && highlightStyle !== "plain") {
+          const deco = new PIXI.Graphics();
+          if (highlightStyle === "underline") {
+            deco
+              .roundRect(
+                -wordText.width / 2 - 4,
+                baseFontSize * 0.44,
+                wordText.width + 8,
+                10,
+                5
+              )
+              .fill({ color: accentColorInt, alpha: 0.95 });
+          } else if (highlightStyle === "solid") {
+            deco
+              .roundRect(
+                -wordText.width / 2 - 20,
+                -baseFontSize * 0.56,
+                wordText.width + 40,
+                baseFontSize * 1.12,
+                12
+              )
+              .fill({ color: accentColorInt, alpha: 0.96 });
+            wordText.style.fill = 0xffffff;
+            wordText.style.dropShadow = false;
+          } else {
+            deco
+              .roundRect(
+                -wordText.width / 2 - 18,
+                -baseFontSize * 0.56,
+                wordText.width + 36,
+                baseFontSize * 1.12,
+                14
+              )
+              .fill({ color: 0x070910, alpha: 0.68 })
+              .fill({ color: accentColorInt, alpha: 0.16 })
+              .stroke({ color: accentColorInt, width: 2.5, alpha: 0.85 });
+          }
+          wordWrap.addChild(deco);
         }
         wordWrap.addChild(wordText);
         wordWrap.x = cursorX + wordText.width / 2;

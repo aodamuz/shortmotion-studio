@@ -378,6 +378,94 @@ export function renderVectorBackground(
     return;
   }
 
+  if (world === "vortex-spiral") {
+    const arms = 6;
+    for (let a = 0; a < arms; a++) {
+      const baseAng = (a / arms) * Math.PI * 2 + t * 0.9;
+      for (let s = 0; s < 14; s++) {
+        const u0 = s / 14;
+        const u1 = (s + 1) / 14;
+        const r0 = 70 + u0 ** 1.45 * Math.max(W, H) * 0.56;
+        const r1 = 70 + u1 ** 1.45 * Math.max(W, H) * 0.56;
+        const ang0 = baseAng + u0 * 2.2;
+        const ang1 = baseAng + u1 * 2.2;
+        ga.moveTo(CX + Math.cos(ang0) * r0, CY + Math.sin(ang0) * r0)
+          .lineTo(CX + Math.cos(ang1) * r1, CY + Math.sin(ang1) * r1)
+          .stroke({
+            color: a % 2 === 0 ? accentCol : secCol,
+            width: 2 + u1 * 4 + audio.bass * 3,
+            alpha: (0.14 + u1 * 0.34) * (0.85 + audio.mid * 0.5),
+          });
+      }
+    }
+    return;
+  }
+
+  if (world === "plasma-waves") {
+    const ribbons = 5;
+    for (let r = 0; r < ribbons; r++) {
+      const baseY = H * (0.18 + r * 0.16);
+      const amp = 45 + (r % 2) * 35 + audio.bass * 48;
+      SCRATCH_PTS.length = 0;
+      for (let i = 0; i <= 24; i++) {
+        const x = (i / 24) * W;
+        const y =
+          baseY +
+          Math.sin(i * 0.42 + t * (1.8 + r * 0.25) + r) * amp +
+          Math.cos(i * 0.28 - t * 1.3) * (amp * 0.4);
+        SCRATCH_PTS.push(x, y);
+      }
+      ga.poly(SCRATCH_PTS).stroke({
+        color: r % 2 === 0 ? accentCol : secCol,
+        width: 3 + audio.mid * 3,
+        alpha: 0.22 + audio.bass * 0.28,
+      });
+    }
+    return;
+  }
+
+  if (world === "retro-sunset") {
+    const horizonY = CY + (isWide ? 40 : 110);
+    ga.moveTo(0, horizonY)
+      .lineTo(W, horizonY)
+      .stroke({
+        color: accentCol,
+        width: 3.5 + audio.bass * 3,
+        alpha: 0.55 + audio.bass * 0.35,
+      });
+    const rays = 14;
+    for (let i = 0; i < rays; i++) {
+      const ang = Math.PI + (i / (rays - 1)) * Math.PI;
+      const rIn = 180 + audio.bass * 24;
+      const rOut = rIn + 190 + audio.high * 140;
+      ga.moveTo(CX + Math.cos(ang) * rIn, horizonY + Math.sin(ang) * rIn)
+        .lineTo(CX + Math.cos(ang) * rOut, horizonY + Math.sin(ang) * rOut)
+        .stroke({
+          color: i % 2 === 0 ? accentCol : secCol,
+          width: 2.2,
+          alpha: 0.16 + audio.mid * 0.24,
+        });
+    }
+    return;
+  }
+
+  if (world === "glitch-grid") {
+    const seed = Math.floor(t * (6 + audio.bass * 4));
+    for (let i = 0; i < 16; i++) {
+      const hVal = ((seed * 73856093 + i * 19349663) & 0x7fffffff) % 1000;
+      if (hVal > 620) continue;
+      const gx = ((seed * 83492791 + i * 297121507) & 0x7fffffff) % Math.max(1, W - 140);
+      const gy = ((seed * 19349663 + i * 83492791) & 0x7fffffff) % Math.max(1, H - 60);
+      const gw = 60 + (hVal % 240);
+      const gh = 6 + (hVal % 22);
+      ga.rect(gx, gy, gw, gh).fill({
+        color: i % 3 === 0 ? 0xffffff : i % 2 === 0 ? accentCol : secCol,
+        alpha: 0.16 + audio.transient * 0.34,
+      });
+    }
+    return;
+  }
+
   for (let pg = 0; pg < 5; pg++) {
     const pRad = (isWide ? 160 : 220) + pg * 135 + audio.bass * 36;
     const sides = pg % 2 === 0 ? 6 : 4;
@@ -404,43 +492,47 @@ export function renderSceneEffectOverlay(
   accentCol: number,
   secCol: number,
   stageWidth = 1080,
-  stageHeight = 1920
+  stageHeight = 1920,
+  intensity = 1.0
 ): void {
   const W = stageWidth;
   const H = stageHeight;
   const CX = W * 0.5;
+  const CY = H * 0.5;
+  const k = clamp(intensity, 0, 2);
   g.clear();
-  if (!effect || effect === "none") return;
+  if (!effect || effect === "none" || k <= 0.01) return;
 
   if (effect === "vignette-heavy") {
-    g.rect(0, 0, W, H).stroke({ color: 0x000000, width: 220, alpha: 0.42 });
-    g.rect(0, 0, W, H).stroke({ color: 0x000000, width: 420, alpha: 0.22 });
+    g.rect(0, 0, W, H).stroke({ color: 0x000000, width: 220, alpha: clamp(0.42 * k, 0, 0.92) });
+    g.rect(0, 0, W, H).stroke({ color: 0x000000, width: 420, alpha: clamp(0.22 * k, 0, 0.7) });
     return;
   }
 
   if (effect === "scanlines") {
     const offset = Math.floor((t * 36) % 12);
+    const alpha = clamp(0.24 * k, 0, 0.65);
     for (let y = offset; y < H; y += 12) {
-      g.rect(0, y, W, 3).fill({ color: 0x000000, alpha: 0.24 });
+      g.rect(0, y, W, 3).fill({ color: 0x000000, alpha });
     }
     return;
   }
 
   if (effect === "chromatic-pulse") {
-    const amp = 0.08 + audio.bass * 0.28 + audio.transient * 0.24;
+    const amp = clamp((0.08 + audio.bass * 0.28 + audio.transient * 0.24) * k, 0, 0.85);
     g.rect(0, 0, 26, H).fill({ color: accentCol, alpha: amp });
     g.rect(W - 26, 0, 26, H).fill({ color: secCol, alpha: amp });
     if (audio.transient > 0.4) {
       g.rect(0, 0, W, H).fill({
         color: accentCol,
-        alpha: clamp((audio.transient - 0.4) * 0.22, 0, 0.16),
+        alpha: clamp((audio.transient - 0.4) * 0.22 * k, 0, 0.28),
       });
     }
     return;
   }
 
   if (effect === "letterbox") {
-    const barH = W > H ? 110 : 165;
+    const barH = (W > H ? 110 : 165) * clamp(k, 0.4, 1.45);
     g.rect(0, 0, W, barH).fill({ color: 0x000000, alpha: 0.94 });
     g.rect(0, H - barH, W, barH).fill({ color: 0x000000, alpha: 0.94 });
     g.rect(0, barH, W, 2).fill({ color: accentCol, alpha: 0.45 });
@@ -449,29 +541,136 @@ export function renderSceneEffectOverlay(
   }
 
   if (effect === "film-grain") {
-    const flicker = 0.03 + Math.abs(Math.sin(t * 27.3)) * 0.04;
-    g.rect(0, 0, W, H).fill({ color: 0xffffff, alpha: flicker * 0.5 });
+    const flicker = (0.03 + Math.abs(Math.sin(t * 27.3)) * 0.04) * k;
+    g.rect(0, 0, W, H).fill({ color: 0xffffff, alpha: clamp(flicker * 0.5, 0, 0.2) });
     const seed = Math.floor(t * 24);
-    for (let i = 0; i < 42; i++) {
+    const count = Math.min(90, Math.round(42 * k));
+    for (let i = 0; i < count; i++) {
       const rx = ((seed * 73856093 + i * 19349663) & 0x7fffffff) % W;
       const ry = ((seed * 83492791 + i * 297121507) & 0x7fffffff) % H;
       g.rect(rx, ry, 4, 4).fill({
         color: i % 2 === 0 ? 0xffffff : 0x000000,
-        alpha: 0.18,
+        alpha: clamp(0.18 * k, 0, 0.5),
       });
     }
     return;
   }
 
   if (effect === "glow-bloom") {
-    const pulse = 0.14 + audio.bass * 0.22;
+    const pulse = clamp((0.14 + audio.bass * 0.22) * k, 0, 0.65);
     g.circle(CX, 0, 520).fill({ color: accentCol, alpha: pulse });
     g.circle(CX, H, 560).fill({ color: secCol, alpha: pulse });
     g.rect(0, 0, W, H).stroke({
       color: accentCol,
       width: 24,
-      alpha: 0.18 + audio.mid * 0.16,
+      alpha: clamp((0.18 + audio.mid * 0.16) * k, 0, 0.6),
     });
+    return;
+  }
+
+  if (effect === "hud-brackets") {
+    const pad = W > H ? 56 : 48;
+    const arm = (W > H ? 74 : 88) + audio.bass * 16;
+    const w = 5;
+    const alpha = clamp((0.55 + audio.mid * 0.3) * k, 0, 0.95);
+    // Top-left
+    g.moveTo(pad, pad + arm).lineTo(pad, pad).lineTo(pad + arm, pad).stroke({ color: accentCol, width: w, alpha });
+    // Top-right
+    g.moveTo(W - pad - arm, pad).lineTo(W - pad, pad).lineTo(W - pad, pad + arm).stroke({ color: secCol, width: w, alpha });
+    // Bottom-left
+    g.moveTo(pad, H - pad - arm).lineTo(pad, H - pad).lineTo(pad + arm, H - pad).stroke({ color: secCol, width: w, alpha });
+    // Bottom-right
+    g.moveTo(W - pad - arm, H - pad).lineTo(W - pad, H - pad).lineTo(W - pad, H - pad - arm).stroke({ color: accentCol, width: w, alpha });
+    // Pulsing REC dot top-left
+    const recAlpha = (0.35 + 0.65 * Math.max(0, Math.sin(t * 5.2))) * clamp(k, 0, 1);
+    g.circle(pad + 34, pad + 34, 10).fill({ color: accentCol, alpha: recAlpha });
+    // Side crosshair ticks
+    g.moveTo(pad - 12, CY).lineTo(pad + 18, CY).stroke({ color: 0xffffff, width: 2.5, alpha: alpha * 0.7 });
+    g.moveTo(W - pad - 18, CY).lineTo(W - pad + 12, CY).stroke({ color: 0xffffff, width: 2.5, alpha: alpha * 0.7 });
+    return;
+  }
+
+  if (effect === "speed-lines") {
+    const count = 28;
+    const phase = Math.floor(t * 14);
+    const maxR = Math.hypot(CX, CY) * 1.15;
+    for (let i = 0; i < count; i++) {
+      const ang = (i / count) * Math.PI * 2 + ((phase * 0.13 + i * 0.71) % 0.16);
+      const rIn = (W > H ? 360 : 410) + ((i * 53 + phase * 31) % 180) - audio.bass * 70;
+      const ca = Math.cos(ang);
+      const sa = Math.sin(ang);
+      g.moveTo(CX + ca * rIn, CY + sa * rIn)
+        .lineTo(CX + ca * maxR, CY + sa * maxR)
+        .stroke({
+          color: i % 3 === 0 ? accentCol : i % 3 === 1 ? secCol : 0xffffff,
+          width: 2.5 + (i % 3) * 1.5,
+          alpha: clamp((0.2 + audio.bass * 0.25) * k, 0, 0.78),
+        });
+    }
+    return;
+  }
+
+  if (effect === "spotlight") {
+    const sway = Math.sin(t * 1.1) * (W * 0.12);
+    const alpha = clamp((0.14 + audio.bass * 0.12) * k, 0, 0.45);
+    g.poly([CX + sway - 140, 0, CX + sway + 140, 0, W * 0.92, H, W * 0.08, H])
+      .closePath()
+      .fill({ color: 0xffffff, alpha });
+    g.poly([CX + sway - 60, 0, CX + sway + 60, 0, W * 0.7, H, W * 0.3, H])
+      .closePath()
+      .fill({ color: accentCol, alpha: alpha * 0.55 });
+    return;
+  }
+
+  if (effect === "prism-border") {
+    const pulse = audio.bass * 10;
+    const alpha = clamp((0.55 + audio.mid * 0.3) * k, 0, 0.95);
+    g.roundRect(18, 18, W - 36, H - 36, 36).stroke({
+      color: accentCol,
+      width: 6 + pulse * 0.4,
+      alpha,
+    });
+    g.roundRect(34, 34, W - 68, H - 68, 28).stroke({
+      color: secCol,
+      width: 3 + pulse * 0.25,
+      alpha: alpha * 0.75,
+    });
+    return;
+  }
+
+  if (effect === "halftone-dots") {
+    const step = 46;
+    const alpha = clamp(0.28 * k, 0, 0.65);
+    for (let y = 24; y < H; y += step) {
+      const edgeY = Math.min(y, H - y) / (H * 0.32);
+      for (let x = 24; x < W; x += step) {
+        const edgeX = Math.min(x, W - x) / (W * 0.32);
+        const edge = Math.min(edgeX, edgeY);
+        if (edge >= 1) continue;
+        const rad = (1 - edge) * (8 + audio.bass * 4);
+        g.circle(x, y, rad).fill({
+          color: (x + y) % 2 === 0 ? accentCol : 0x000000,
+          alpha,
+        });
+      }
+    }
+    return;
+  }
+
+  if (effect === "glitch-bars") {
+    const tick = Math.floor(t * (12 + audio.bass * 8));
+    const count = Math.min(18, Math.round((5 + audio.transient * 9) * k));
+    for (let i = 0; i < count; i++) {
+      const r1 = (tick * 73856093 + i * 19349663) & 0x7fffffff;
+      const r2 = (tick * 83492791 + i * 297121507) & 0x7fffffff;
+      const by = r1 % Math.max(1, H - 30);
+      const bh = 4 + (r2 % 24);
+      const bx = (r1 % 200) - 100;
+      g.rect(bx, by, W + 200, bh).fill({
+        color: i % 3 === 0 ? 0xffffff : i % 2 === 0 ? accentCol : secCol,
+        alpha: clamp((0.16 + audio.transient * 0.28) * k, 0, 0.6),
+      });
+    }
   }
 }
 
@@ -501,6 +700,13 @@ export function renderDeterministicParticles(
   const baseDustInt = isLight ? 0x1e293b : 0xffffff;
   pg.blendMode = isLight ? "normal" : "add";
 
+  const style = marker.content.particleStyle || "default";
+  const density =
+    typeof marker.content.particleDensity === "number"
+      ? clamp(marker.content.particleDensity, 0, 2)
+      : 1.0;
+  if (style === "none" || density <= 0.01) return;
+
   const evalOut = evaluateParticlesAtTime(
     particleBank,
     t,
@@ -512,32 +718,67 @@ export function renderDeterministicParticles(
   const bassExpand = 1 + audio.bass * 0.28;
   const hasBassPulse = audio.bass > 0.05;
   const bassScale = 1 + audio.bass * 0.045;
+  const maxAmbient = Math.min(
+    evalOut.ambient.length,
+    Math.round(evalOut.ambient.length * Math.min(1, density))
+  );
+  const alphaMul = density > 1 ? clamp(0.85 + (density - 1) * 0.45, 0, 1.4) : 1;
 
-  for (let i = 0; i < evalOut.ambient.length; i++) {
+  for (let i = 0; i < maxAmbient; i++) {
     const p = evalOut.ambient[i];
     const px = hasBassPulse ? CX + (p.x - CX) * bassScale : p.x;
     const py = hasBassPulse ? CY + (p.y - CY) * bassScale : p.y;
-    pg.circle(px, py, p.size * bassExpand).fill({
-      color: p.isAccent ? (i % 2 === 0 ? accentInt : secInt) : baseDustInt,
-      alpha: clamp(p.alpha * highBoost, 0.08, 0.95),
-    });
-  }
+    const color = p.isAccent ? (i % 2 === 0 ? accentInt : secInt) : baseDustInt;
 
-  const burstWidthMul = 1 + audio.transient * 0.4;
-  for (let i = 0; i < evalOut.bursts.length; i++) {
-    const b = evalOut.bursts[i];
-    const streak = b.length * 4;
-    pg.moveTo(b.x, b.y)
-      .lineTo(b.x - b.cosA * streak, b.y - b.sinA * streak)
-      .stroke({
-        color: b.isAccent ? b.accentColorInt : 0xffffff,
-        width: Math.max(1.5, b.size * burstWidthMul),
-        alpha: b.alpha,
+    if (style === "bokeh") {
+      pg.circle(px, py, p.size * bassExpand * 3.8).fill({
+        color,
+        alpha: clamp(p.alpha * 0.28 * highBoost * alphaMul, 0.04, 0.42),
       });
+    } else if (style === "snow") {
+      const snowY = (stageHeight - ((py + t * 90) % stageHeight) + stageHeight) % stageHeight;
+      pg.circle(px + Math.sin(t * 1.5 + i) * 18, snowY, p.size * 1.55).fill({
+        color: i % 5 === 0 ? secInt : baseDustInt,
+        alpha: clamp(p.alpha * 0.72 * alphaMul, 0.1, 0.85),
+      });
+    } else if (style === "sparks") {
+      const len = 14 + p.size * 3.2 + audio.bass * 18;
+      pg.moveTo(px, py)
+        .lineTo(px + Math.sin(i + t * 3) * 8, py + len)
+        .stroke({
+          color,
+          width: Math.max(1.8, p.size * 0.7),
+          alpha: clamp(p.alpha * highBoost * alphaMul, 0.12, 0.95),
+        });
+    } else {
+      pg.circle(px, py, p.size * bassExpand).fill({
+        color,
+        alpha: clamp(p.alpha * highBoost * alphaMul, 0.08, 0.95),
+      });
+    }
   }
 
-  if (audio.transient > 0.36) {
-    const sparkCount = 14;
+  if (style !== "snow") {
+    const burstWidthMul = 1 + audio.transient * 0.4;
+    const maxBursts = Math.min(
+      evalOut.bursts.length,
+      Math.round(evalOut.bursts.length * Math.min(1, density))
+    );
+    for (let i = 0; i < maxBursts; i++) {
+      const b = evalOut.bursts[i];
+      const streak = b.length * (style === "sparks" ? 6 : 4);
+      pg.moveTo(b.x, b.y)
+        .lineTo(b.x - b.cosA * streak, b.y - b.sinA * streak)
+        .stroke({
+          color: b.isAccent ? b.accentColorInt : 0xffffff,
+          width: Math.max(1.5, b.size * burstWidthMul),
+          alpha: clamp(b.alpha * alphaMul, 0, 1),
+        });
+    }
+  }
+
+  if (audio.transient > 0.36 && style !== "bokeh" && style !== "snow") {
+    const sparkCount = Math.round(14 * clamp(density, 0.4, 1.8));
     const sAlpha = clamp((audio.transient - 0.36) * 1.4, 0, 0.85);
     const phaseOff = Math.floor(t * 8) * 0.41;
     const rIn = (stageWidth > stageHeight ? 240 : 300) + audio.bass * 120;
