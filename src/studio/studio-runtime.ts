@@ -780,7 +780,7 @@ class StudioRuntime {
         });
       },
       onProgress: (frame, totalFrames, pct) => {
-        projectStore.setState((s) => ({
+        projectStore.setState((s: ReturnType<typeof projectStore.getState>) => ({
           exportProgress: {
             ...s.exportProgress,
             frameCounter: `Frame ${frame} / ${totalFrames}`,
@@ -795,7 +795,7 @@ class StudioRuntime {
         });
       },
       onFinish: () => {
-        projectStore.setState((s) => ({
+        projectStore.setState((s: ReturnType<typeof projectStore.getState>) => ({
           exportProgress: {
             ...s.exportProgress,
             open: false,
