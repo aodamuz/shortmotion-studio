@@ -31,28 +31,17 @@ import "../styles/global.css";
     />
   </head>
   <body
-    class="size-screen overflow-hidden flex flex-col bg-studio-bg text-slate-100 antialiased"
+    class="w-screen h-screen overflow-hidden flex flex-col bg-studio-bg text-slate-100 antialiased"
     data-studio-ready="false"
   >
     <slot />
 
     <JsonEditorModal />
     <OfflineFrameByFrameExportModal />
+
+    <script is:inline src="/vendor/webm-writer-0.2.0.js"></script>
+    <script>
+      import "../studio/app.ts";
+    </script>
   </body>
 </html>
-
-<script>
-  import * as PIXI from "pixi.js";
-  import gsap from "gsap";
-  import { CustomEase } from "gsap/CustomEase";
-  import { CustomWiggle } from "gsap/CustomWiggle";
-  import { EasePack, ExpoScaleEase } from "gsap/EasePack";
-  import * as Mp4Muxer from "mp4-muxer";
-
-  // Exponer en window para compatibilidad con el código heredado del CDN
-  (window as any).PIXI = PIXI;
-  (window as any).gsap = gsap;
-  (window as any).Mp4Muxer = Mp4Muxer;
-
-  gsap.registerPlugin(CustomEase, CustomWiggle, EasePack, ExpoScaleEase);
-</script>

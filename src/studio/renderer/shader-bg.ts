@@ -1,0 +1,253 @@
+import * as PIXI from "pixi.js";
+import type {
+  BackgroundShaderEngine,
+  BackgroundWorld,
+  ShaderRenderParams,
+} from "../types";
+
+export const WORLD_TO_INDEX: Record<BackgroundWorld, number> = {
+  "sonic-shockwave": 0,
+  "acoustic-chamber": 1,
+  "hyper-tunnel": 2,
+  "aurora-stage": 3,
+  "liquid-prism": 4,
+};
+
+const VERT_SRC = `
+attribute vec2 a_pos;
+varying vec2 v_uv;
+void main() {
+  v_uv = a_pos * 0.5 + 0.5;
+  gl_Position = vec4(a_pos, 0.0, 1.0);
+}
+`;
+
+const FRAG_SRC = `
+precision highp float;
+varying vec2 v_uv;
+uniform vec2 u_res;
+uniform float u_time;
+uniform float u_world;
+uniform vec3 u_bgColor;
+uniform vec3 u_accentColor;
+uniform vec3 u_secondaryColor;
+uniform vec4 u_audio;
+uniform float u_isLight;
+
+float hash(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+float noise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = hash(i);
+  float b = hash(i + vec2(1.0, 0.0));
+  float c = hash(i + vec2(0.0, 1.0));
+  float d = hash(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+float fbm(vec2 p) {
+  float v = 0.0;
+  float amp = 0.5;
+  mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+  for (int i = 0; i < 4; i++) {
+    v += amp * noise(p);
+    p = rot * p * 2.04 + vec2(1.7, 9.2);
+    amp *= 0.5;
+  }
+  return v;
+}
+
+void main() {
+  vec2 p = (v_uv - 0.5) * vec2(u_res.x / u_res.y, 1.0);
+  float r = length(p);
+  float a = atan(p.y, p.x);
+  float bass = u_audio.x;
+  float mid = u_audio.y;
+  float high = u_audio.z;
+  float trans = u_audio.w;
+  vec3 col = u_bgColor;
+
+  if (u_world < 0.5) {
+    vec2 q = vec2(fbm(p * 3.1 + vec2(0.0, u_time * 0.35)), fbm(p * 3.1 + vec2(4.2, -u_time * 0.28)));
+    float f = fbm(p * 3.8 + 2.2 * q + vec2(u_time * 0.24, -u_time * 0.18));
+    float wave = 0.5 + 0.5 * sin(r * 28.0 - u_time * 8.5 - bass * 4.5);
+    float crest = smoothstep(0.62, 1.0, wave) * exp(-r * 2.3) * (0.35 + bass * 0.95 + trans * 0.7);
+    float core = exp(-r * (4.2 - bass * 1.4));
+    vec3 nebula = mix(u_accentColor, u_secondaryColor, clamp(f * 1.25, 0.0, 1.0));
+    col = mix(u_bgColor, nebula * (0.55 + 0.45 * mid), smoothstep(0.28, 0.88, f) * 0.72);
+    col += u_accentColor * core * (0.45 + bass * 0.65);
+    col += mix(u_accentColor, vec3(1.0), 0.35) * crest;
+  } else if (u_world < 1.5) {
+    vec2 sp = p - vec2(0.0, -0.01);
+    float sr = length(sp);
+    float sa = atan(sp.y, sp.x);
+    float mist = fbm(p * 2.8 + vec2(u_time * 0.12, -u_time * 0.16));
+    float interference = 0.5 + 0.5 * sin(sr * 34.0 - u_time * 5.2 - bass * 3.0) * cos(sa * 6.0 + u_time * 0.7);
+    float cone = smoothstep(0.55, 0.0, abs(p.x) / max(0.15, (0.65 - p.y))) * smoothstep(-0.55, 0.35, 0.5 - p.y);
+    float halo = exp(-abs(sr - 0.18) * 18.0) * (0.45 + bass * 0.85);
+    col = mix(u_bgColor, u_secondaryColor * 0.42, mist * 0.65);
+    col += mix(u_secondaryColor, u_accentColor, 0.6) * cone * (0.18 + mid * 0.25);
+    col += u_accentColor * pow(interference, 3.0) * exp(-sr * 2.5) * (0.28 + bass * 0.65);
+    col += u_accentColor * halo * 0.6;
+  } else if (u_world < 2.5) {
+    float z = 0.42 / (r + 0.05) - u_time * (2.6 + bass * 1.35);
+    float twist = a + 0.32 * sin(u_time * 0.85 + r * 3.2);
+    float rays = fbm(vec2(cos(twist * 4.0) * 2.2, z * 0.85));
+    float rings = pow(0.5 + 0.5 * sin(z * 5.5), 4.0);
+    float centerFlare = exp(-r * (4.6 - bass * 1.1));
+    vec3 warpCol = mix(u_accentColor, u_secondaryColor, rays);
+    if (u_isLight > 0.5) {
+      col = mix(u_bgColor, warpCol * 0.92, (0.22 + 0.42 * rings) * smoothstep(0.03, 0.45, r) * (0.6 + 0.5 * mid));
+      col = mix(col, vec3(1.0), centerFlare * (0.55 + bass * 0.35));
+    } else {
+      col = mix(u_bgColor, warpCol * (0.65 + 0.55 * mid), smoothstep(0.25, 0.85, rays) * (0.45 + 0.55 * rings));
+      col += mix(u_secondaryColor, vec3(1.0), 0.5) * centerFlare * (0.45 + bass * 0.65);
+    }
+  } else if (u_world < 3.5) {
+    float n1 = fbm(p * 3.2 + vec2(u_time * 0.25, 0.0));
+    float n2 = fbm(p * 4.4 - vec2(u_time * 0.18, u_time * 0.12));
+    float rib1 = exp(-abs(p.y + 0.14 + 0.12 * sin(p.x * 5.2 + u_time * 1.1) + (n1 - 0.5) * 0.20) * (12.0 - 3.5 * mid));
+    float rib2 = exp(-abs(p.y + 0.02 + 0.10 * cos(p.x * 4.4 - u_time * 0.9) + (n2 - 0.5) * 0.18) * (13.0 - 3.5 * bass));
+    float floorGlow = exp(-abs(p.y + 0.12) * 8.5) * (0.28 + bass * 0.42);
+    col = mix(u_bgColor, u_secondaryColor * 0.22, n1 * 0.45);
+    col += u_accentColor * rib1 * (0.42 + mid * 0.45 + high * 0.22);
+    col += u_secondaryColor * rib2 * (0.36 + bass * 0.48);
+    col += mix(u_accentColor, vec3(1.0, 0.9, 0.7), 0.3) * floorGlow;
+  } else {
+    vec2 wp = p * 3.4 + vec2(sin(p.y * 5.0 + u_time * 1.2), cos(p.x * 5.0 - u_time * 1.1)) * (0.28 + bass * 0.24);
+    float c1 = 0.5 + 0.5 * sin(wp.x * 4.2 + fbm(wp + u_time * 0.25) * 5.0);
+    float c2 = 0.5 + 0.5 * cos(wp.y * 4.5 - fbm(wp * 1.4 - u_time * 0.2) * 5.0);
+    float caustic = pow(c1 * c2, 1.5);
+    col = mix(u_bgColor, mix(u_secondaryColor, u_accentColor, c1), caustic * (0.65 + mid * 0.45));
+    col += mix(u_accentColor, vec3(1.0), 0.3) * pow(caustic, 3.0) * (0.35 + trans * 0.75 + high * 0.35);
+  }
+
+  float vig = smoothstep(0.24, 0.82, length(p * vec2(1.05, 0.76)));
+  col *= mix(1.0, u_isLight > 0.5 ? 0.86 : 0.28, vig);
+  float grain = (hash(v_uv * 640.0 + fract(u_time) * 97.0) - 0.5) * 0.02;
+  col = clamp(col + grain, 0.0, 1.0);
+  gl_FragColor = vec4(col, 1.0);
+}
+`;
+
+export function createBackgroundShaderEngine(
+  width = 360,
+  height = 640
+): BackgroundShaderEngine {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+
+  const gl =
+    canvas.getContext("webgl", {
+      alpha: false,
+      antialias: false,
+      preserveDrawingBuffer: true,
+    }) ||
+    (canvas.getContext("experimental-webgl", {
+      alpha: false,
+      antialias: false,
+      preserveDrawingBuffer: true,
+    }) as WebGLRenderingContext | null);
+
+  if (!gl) {
+    const ctx2d = canvas.getContext("2d");
+    const texture = PIXI.Texture.from(canvas);
+    texture.source.scaleMode = "linear";
+    return {
+      canvas,
+      texture,
+      render(params: ShaderRenderParams) {
+        if (!ctx2d) return;
+        const g = ctx2d.createLinearGradient(0, 0, width, height);
+        g.addColorStop(0, params.bgHex);
+        g.addColorStop(0.5, params.accentHex);
+        g.addColorStop(1, params.secHex);
+        ctx2d.fillStyle = g;
+        ctx2d.fillRect(0, 0, width, height);
+        texture.source.update();
+      },
+    };
+  }
+
+  const compileShader = (type: number, src: string): WebGLShader => {
+    const shader = gl.createShader(type);
+    if (!shader) {
+      throw new Error("Failed to allocate WebGL shader.");
+    }
+    gl.shaderSource(shader, src);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+      console.warn("Shader compile warning:", gl.getShaderInfoLog(shader));
+    }
+    return shader;
+  };
+
+  const vs = compileShader(gl.VERTEX_SHADER, VERT_SRC);
+  const fs = compileShader(gl.FRAGMENT_SHADER, FRAG_SRC);
+  const program = gl.createProgram();
+  if (!program) {
+    throw new Error("Failed to allocate WebGL program.");
+  }
+  gl.attachShader(program, vs);
+  gl.attachShader(program, fs);
+  gl.linkProgram(program);
+  gl.useProgram(program);
+
+  const quadBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+  gl.bufferData(
+    gl.ARRAY_BUFFER,
+    new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]),
+    gl.STATIC_DRAW
+  );
+
+  const posLoc = gl.getAttribLocation(program, "a_pos");
+  gl.enableVertexAttribArray(posLoc);
+  gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+  const locs = {
+    res: gl.getUniformLocation(program, "u_res"),
+    time: gl.getUniformLocation(program, "u_time"),
+    world: gl.getUniformLocation(program, "u_world"),
+    bgColor: gl.getUniformLocation(program, "u_bgColor"),
+    accentColor: gl.getUniformLocation(program, "u_accentColor"),
+    secondaryColor: gl.getUniformLocation(program, "u_secondaryColor"),
+    audio: gl.getUniformLocation(program, "u_audio"),
+    isLight: gl.getUniformLocation(program, "u_isLight"),
+  };
+
+  const texture = PIXI.Texture.from(canvas);
+  texture.source.scaleMode = "linear";
+
+  return {
+    canvas,
+    texture,
+    render(params: ShaderRenderParams) {
+      gl.viewport(0, 0, width, height);
+      gl.useProgram(program);
+      gl.uniform2f(locs.res, width, height);
+      gl.uniform1f(locs.time, params.time);
+      gl.uniform1f(locs.world, params.worldIndex);
+      gl.uniform3fv(locs.bgColor, params.bgVec);
+      gl.uniform3fv(locs.accentColor, params.accentVec);
+      gl.uniform3fv(locs.secondaryColor, params.secVec);
+      gl.uniform4f(
+        locs.audio,
+        params.bass,
+        params.mid,
+        params.high,
+        params.transient
+      );
+      gl.uniform1f(locs.isLight, params.isLight ? 1.0 : 0.0);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      texture.source.update();
+    },
+  };
+}
