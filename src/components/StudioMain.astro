@@ -1,10 +1,17 @@
 ---
 // Contenedor principal <main> que ensambla la barra lateral y el visor 9:16
+import type { BundledAssetEntry } from "@studio/types";
 import StudioSidebar from "./StudioSidebar.astro";
 import StageViewer from "./StageViewer.astro";
+
+interface Props {
+  initialAssets?: BundledAssetEntry[];
+}
+
+const { initialAssets = [] } = Astro.props;
 ---
 
 <main class="flex-1 min-h-0 flex overflow-hidden">
-  <StudioSidebar />
+  <StudioSidebar initialAssets={initialAssets} />
   <StageViewer />
 </main>

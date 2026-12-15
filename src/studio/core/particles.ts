@@ -6,7 +6,7 @@ import type {
   ParticleFrame,
   ParticleSeedBank,
   SceneMarker,
-} from "../types";
+} from "@studio/types";
 import { hexToInt, mulberry32 } from "./math";
 
 const ZERO_SHAKE: CameraShakeOffset = { dx: 0, dy: 0, drot: 0 };

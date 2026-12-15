@@ -1,13 +1,13 @@
 import type * as PIXI from "pixi.js";
-import { clamp, hexToInt, isColorBright } from "../core/math";
-import { evaluateParticlesAtTime } from "../core/particles";
+import { clamp, hexToInt, isColorBright } from "@studio/core/math";
+import { evaluateParticlesAtTime } from "@studio/core/particles";
 import type {
   ActiveSceneState,
   EffectiveAudioSample,
   ParticleFrame,
   ParticleSeedBank,
   SceneMarker,
-} from "../types";
+} from "@studio/types";
 
 const SCRATCH_PTS: number[] = [];
 const SCRATCH_PARTICLES: ParticleFrame = { ambient: [], bursts: [] };

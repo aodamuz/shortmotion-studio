@@ -3,7 +3,7 @@ import type {
   BackgroundShaderEngine,
   BackgroundWorld,
   ShaderRenderParams,
-} from "../types";
+} from "@studio/types";
 
 export const WORLD_TO_INDEX: Record<BackgroundWorld, number> = {
   "sonic-shockwave": 0,

@@ -8,12 +8,12 @@ import {
   hexToInt,
   intColorToVec3,
   isColorBright,
-} from "../core/math";
+} from "@studio/core/math";
 import {
   createParticleSeedBank,
   evaluateCameraShakeAtTime,
-} from "../core/particles";
-import type { MediaManager } from "../media/media-manager";
+} from "@studio/core/particles";
+import type { MediaManager } from "@studio/media/media-manager";
 import type {
   ActiveSceneState,
   BackgroundShaderEngine,
@@ -25,7 +25,7 @@ import type {
   SceneMarker,
   SceneRenderInstance,
   SceneThemeCache,
-} from "../types";
+} from "@studio/types";
 import {
   type MarkerThemeColors,
   renderDeterministicParticles,

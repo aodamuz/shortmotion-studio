@@ -1,9 +1,9 @@
 import * as Mp4Muxer from "mp4-muxer";
-import { clamp, computeActiveSceneState, getStageDimensions } from "../core/math";
-import type { AudioManager } from "../media/audio-manager";
-import type { MediaManager } from "../media/media-manager";
-import type { StageEngine } from "../renderer/stage-engine";
-import type { ExportMode, ProjectScript } from "../types";
+import { clamp, computeActiveSceneState, getStageDimensions } from "@studio/core/math";
+import type { AudioManager } from "@studio/media/audio-manager";
+import type { MediaManager } from "@studio/media/media-manager";
+import type { StageEngine } from "@studio/renderer/stage-engine";
+import type { ExportMode, ProjectScript } from "@studio/types";
 
 export function detectExportMode(): ExportMode {
   const hasWebCodecs = Boolean(

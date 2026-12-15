@@ -3,7 +3,7 @@ import type {
   BundledAssetEntry,
   MediaAsset,
   ProjectScript,
-} from "../types";
+} from "@studio/types";
 
 export const KNOWN_ASSET_DIRECTORIES: ReadonlyArray<
   Exclude<AssetCategory, "all" | "uploaded" | "procedural">
@@ -155,20 +155,26 @@ export function isEphemeralUrl(url: string | undefined | null): boolean {
 export function toInternalAssetPath(
   asset: Pick<MediaAsset, "category" | "kind" | "fileName" | "name" | "url" | "relativePath">
 ): string {
-  if (asset.relativePath && !isEphemeralUrl(asset.relativePath)) {
-    const normalized = asset.relativePath.replace(/^\/+/, "");
-    return normalized.startsWith("assets/") ? `/${normalized}` : `/assets/${normalized}`;
-  }
   if (asset.url && !isEphemeralUrl(asset.url)) {
-    if (asset.url.startsWith("/assets/")) return asset.url;
+    if (asset.url.startsWith("/api/media/") || asset.url.startsWith("/assets/")) {
+      return asset.url;
+    }
     if (asset.url.startsWith("public/assets/")) {
       return `/${asset.url.slice("public/".length)}`;
     }
   }
+  if (asset.relativePath && !isEphemeralUrl(asset.relativePath)) {
+    const normalized = asset.relativePath.replace(/^\/+/, "");
+    if (normalized.startsWith("assets/")) return `/${normalized}`;
+    if (normalized.startsWith("media/")) {
+      return `/api/${normalized}`;
+    }
+    return `/api/media/${normalized}`;
+  }
   if (asset.kind === "procedural") return "";
   const folder = normalizeAssetCategory(asset.category, asset.kind);
   const safeName = sanitizeUploadFileName(asset.fileName || asset.name || "asset");
-  return `/assets/${folder}/${safeName}`;
+  return `/api/media/${folder}/${safeName}`;
 }
 
 export function collectReferencedAssetIds(script: ProjectScript): string[] {

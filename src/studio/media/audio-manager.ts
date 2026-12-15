@@ -3,9 +3,9 @@ import {
   encodeMonoWavBuffer,
   evaluateAudioAtTime,
   generateDemoBeatPCM,
-} from "../core/audio-analysis";
-import { clamp } from "../core/math";
-import type { EffectiveAudioSample, GuideAudioState } from "../types";
+} from "@studio/core/audio-analysis";
+import { clamp } from "@studio/core/math";
+import type { EffectiveAudioSample, GuideAudioState } from "@studio/types";
 import { resolveBundledAssetUrl } from "./media-manager";
 
 export class AudioManager {

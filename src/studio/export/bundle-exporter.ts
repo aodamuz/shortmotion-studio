@@ -2,10 +2,10 @@ import JSZip from "jszip";
 import {
   collectReferencedAssetIds,
   sanitizeScriptForPortableJson,
-} from "../core/assets-catalog";
-import { getStageDimensions } from "../core/math";
-import type { MediaManager } from "../media/media-manager";
-import type { ProjectScript } from "../types";
+} from "@studio/core/assets-catalog";
+import { getStageDimensions } from "@studio/core/math";
+import type { MediaManager } from "@studio/media/media-manager";
+import type { ProjectScript } from "@studio/types";
 
 export interface BundleExportResult {
   fileName: string;
@@ -72,9 +72,9 @@ export async function exportProjectBundleZip(
     }
 
     const internalPath =
-      portable.assetPaths?.[id] ||
       asset.relativePath ||
-      `assets/${asset.category}/${asset.fileName || asset.name}`;
+      portable.assetPaths?.[id] ||
+      `media/${asset.category}/${asset.fileName || asset.name}`;
     const zipEntryPath = internalPath.replace(/^\/+/, "");
     zip.file(zipEntryPath, blob);
     includedPaths.push(zipEntryPath);
@@ -93,14 +93,14 @@ export async function exportProjectBundleZip(
     `Duración: ${portable.duration}s`,
     "",
     "Contenido incluido:",
-    "- project.json (todas las rutas apuntan a /assets/... sin URLs temporales)",
+    "- project.json (rutas limpias de servidor /api/media/... sin URLs temporales)",
     ...includedPaths.map((p) => `- ${p}`),
     ...(missingIds.length > 0
       ? ["", "Referencias no encontradas al exportar:", ...missingIds.map((id) => `- ${id}`)]
       : []),
     "",
-    "Cómo restaurar en tu proyecto Astro:",
-    "1. Copia el contenido de la carpeta assets/ dentro de public/assets/.",
+    "Cómo restaurar en tu proyecto Astro (modo server):",
+    "1. Copia el contenido de la carpeta media/ dentro de storage/media/.",
     "2. Abre ShortMotion, pulsa JSON y pega el contenido de project.json.",
     "3. Pulsa Refresh en la pestaña Media si acabas de copiar nuevos archivos.",
     "",

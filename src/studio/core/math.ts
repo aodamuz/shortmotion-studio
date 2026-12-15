@@ -4,7 +4,7 @@ import type {
   SceneMarker,
   StageDimensions,
   VideoAspectRatio,
-} from "../types";
+} from "@studio/types";
 
 export function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));

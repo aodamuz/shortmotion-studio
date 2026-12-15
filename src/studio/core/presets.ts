@@ -4,7 +4,7 @@ import type {
   ProjectPalette,
   ProjectScript,
   SceneMarker,
-} from "../types";
+} from "@studio/types";
 import { clamp, normalizeAngleDeg, normalizeAspectRatio } from "./math";
 
 const VALID_BG_WORLDS: Record<BackgroundWorld, true> = {

@@ -1,14 +1,17 @@
 ---
-import MainHeader from "../components/MainHeader.astro";
-import MainFooter from "../components/MainFooter.astro";
-import Layout from "../layouts/Layout.astro";
-import StudioMain from "../components/StudioMain.astro";
+import MainHeader from "@components/MainHeader.astro";
+import MainFooter from "@components/MainFooter.astro";
+import Layout from "@layouts/Layout.astro";
+import StudioMain from "@components/StudioMain.astro";
+import { listStoredMediaAssets } from "@studio/server/media-storage";
+
+const initialManifest = await listStoredMediaAssets();
 ---
 
 <Layout>
   <MainHeader />
 
-  <StudioMain />
+  <StudioMain initialAssets={initialManifest.items} />
 
   <MainFooter />
 </Layout>

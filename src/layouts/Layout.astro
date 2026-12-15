@@ -1,7 +1,7 @@
 ---
-import JsonEditorModal from "../components/JsonEditorModal.astro";
-import OfflineFrameByFrameExportModal from "../components/OfflineFrameByFrameExportModal.astro";
-import "../styles/global.css";
+import JsonEditorModal from "@components/studio/modals/JsonEditorModal.tsx";
+import OfflineExportModal from "@components/studio/modals/OfflineExportModal.tsx";
+import "@styles/global.css";
 ---
 
 <!doctype html>
@@ -36,12 +36,9 @@ import "../styles/global.css";
   >
     <slot />
 
-    <JsonEditorModal />
-    <OfflineFrameByFrameExportModal />
+    <JsonEditorModal client:load />
+    <OfflineExportModal client:load />
 
     <script is:inline src="/vendor/webm-writer-0.2.0.js"></script>
-    <script>
-      import "../studio/app.ts";
-    </script>
   </body>
 </html>

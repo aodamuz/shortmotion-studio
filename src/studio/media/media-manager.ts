@@ -5,23 +5,22 @@ import {
   inferAssetKindFromExtension,
   normalizeAssetCategory,
   sanitizeUploadFileName,
-} from "../core/assets-catalog";
-import { APPAREL_MEDIA_MANIFEST } from "../core/presets";
-import { drawProceduralProductFrame } from "../renderer/procedural-product";
+} from "@studio/core/assets-catalog";
+import { APPAREL_MEDIA_MANIFEST } from "@studio/core/presets";
+import { drawProceduralProductFrame } from "@studio/renderer/procedural-product";
 import type {
   AssetCategory,
   AssetSource,
   BundledAssetEntry,
   BundledAssetsManifest,
   MediaAsset,
-} from "../types";
+} from "@studio/types";
 
-export function resolveBundledAssetUrl(fileName: string): string {
-  const prefix =
-    window.location.protocol === "file:"
-      ? "public/assets/aistudio/"
-      : "/assets/aistudio/";
-  return `${prefix}${fileName}`;
+export function resolveBundledAssetUrl(
+  fileName: string,
+  category: "images" | "backgrounds" | "videos" | "audio" = "audio"
+): string {
+  return `/api/media/${category}/${encodeURIComponent(fileName)}`;
 }
 
 function appendCacheBust(url: string, version?: number): string {
@@ -127,17 +126,14 @@ export class MediaManager {
     file: File,
     category: Exclude<AssetCategory, "all" | "uploaded" | "procedural">
   ): Promise<BundledAssetEntry | null> {
-    if (window.location.protocol === "file:") return null;
     try {
-      const safeName = sanitizeUploadFileName(file.name);
+      const form = new FormData();
+      form.append("file", file, sanitizeUploadFileName(file.name));
+      form.append("category", category);
+
       const res = await fetch("/api/upload-asset", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/octet-stream",
-          "X-File-Name": encodeURIComponent(safeName),
-          "X-Asset-Category": category,
-        },
-        body: file,
+        body: form,
       });
       if (!res.ok) return null;
       const saved = (await res.json()) as BundledAssetEntry;
@@ -408,7 +404,7 @@ export class MediaManager {
     const tasks: Array<Promise<boolean>> = [];
 
     for (const item of items) {
-      const relPath = item.relativePath || `assets/${item.category}/${item.fileName}`;
+      const relPath = item.relativePath || `media/${item.category}/${item.fileName}`;
       const existing = this.assets.get(item.id);
       const isUploaded = Boolean(existing?.uploaded || this.uploadedIds.has(item.id));
       const unchanged =
@@ -511,7 +507,7 @@ export class MediaManager {
   public async registerAudioFile(file: File): Promise<MediaAsset> {
     const safeName = sanitizeUploadFileName(file.name);
     const saved = await this.persistAssetToContainer(file, "audio");
-    const relPath = saved?.relativePath || `assets/audio/${safeName}`;
+    const relPath = saved?.relativePath || `media/audio/${safeName}`;
     const id = saved?.id || buildBundledAssetId("audio", `audio/${safeName}`);
     const objectUrl = URL.createObjectURL(file);
     const url = saved?.url || objectUrl;
@@ -601,7 +597,7 @@ export class MediaManager {
 
       const safeName = sanitizeUploadFileName(file.name);
       const saved = await this.persistAssetToContainer(file, category);
-      const relPath = saved?.relativePath || `assets/${category}/${safeName}`;
+      const relPath = saved?.relativePath || `media/${category}/${safeName}`;
       const id = saved?.id || buildBundledAssetId(category, `${category}/${safeName}`);
       const name = saved?.name || formatAssetDisplayName(safeName);
       const displayUrl = saved ? saved.url : URL.createObjectURL(file);
@@ -673,10 +669,10 @@ export class MediaManager {
           item.id,
           item.name,
           item.file,
-          resolveBundledAssetUrl(item.file),
+          resolveBundledAssetUrl(item.file, "images"),
           "images",
           "container",
-          `assets/aistudio/${item.file}`,
+          `media/images/${item.file}`,
           null
         )
       )

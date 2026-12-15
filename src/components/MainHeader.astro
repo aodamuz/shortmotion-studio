@@ -1,3 +1,8 @@
+---
+import HeaderPresetNav from "@components/studio/header/HeaderPresetNav.tsx";
+import HeaderExportControls from "@components/studio/header/HeaderExportControls.tsx";
+---
+
 <header class="relative z-40 h-12 shrink-0 border-b border-white/10 bg-studio-dock px-4 flex items-center justify-between gap-4">
   <div class="flex items-center gap-2.5 min-w-0 shrink-0">
     <svg
@@ -24,103 +29,6 @@
     </span>
   </div>
 
-  <nav class="hidden sm:flex items-center gap-4 text-xs font-medium text-slate-400 min-w-0">
-    <button
-      id="btn-load-apparel-campaign"
-      type="button"
-      title="Load Estilo Diario Promo"
-      class="text-white font-semibold hover:text-studio-accent transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-    >
-      Estilo Diario
-    </button>
-    <button
-      id="btn-reset-demo"
-      type="button"
-      title="Load AERO-X1 Demo"
-      class="hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-    >
-      AERO-X1
-    </button>
-    <button
-      id="btn-open-script-modal"
-      type="button"
-      title="Edit Script JSON"
-      class="hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-    >
-      JSON
-    </button>
-    <button
-      id="btn-jump-portal"
-      type="button"
-      title="Jump to Portal x1000"
-      class="hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-    >
-      Portal
-    </button>
-  </nav>
-
-  <div class="flex items-center gap-2.5 shrink-0">
-    <span id="export-mode-indicator" class="sr-only">WebM Offline</span>
-    <label for="fps-selector" class="sr-only">Export Frame Rate</label>
-    <select
-      id="fps-selector"
-      aria-label="Export Frame Rate"
-      class="bg-studio-surface border border-white/10 rounded-md px-2 py-1 text-xs font-mono text-slate-200 focus:outline-none focus:ring-2 focus:ring-studio-accent whitespace-nowrap shrink-0 cursor-pointer"
-    >
-      <option value="30">30 FPS</option>
-      <option value="60">60 FPS</option>
-    </select>
-
-    <div class="relative shrink-0">
-      <button
-        id="btn-export-menu"
-        type="button"
-        aria-haspopup="menu"
-        aria-expanded="false"
-        aria-controls="export-menu"
-        class="bg-studio-accent hover:bg-studio-accentHover text-white font-semibold text-xs px-3.5 py-1.5 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5 focus:outline-none focus:ring-2 focus:ring-studio-accent focus:ring-offset-2 focus:ring-offset-studio-dock"
-      >
-        <span>Export</span>
-        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-          <path d="M3 4.5L6 7.5L9 4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
-        </svg>
-      </button>
-
-      <div
-        id="export-menu"
-        role="menu"
-        aria-labelledby="btn-export-menu"
-        class="hidden absolute right-0 top-full mt-1.5 w-60 rounded-lg bg-studio-elevated border border-white/15 shadow-xl py-1 z-50"
-      >
-        <button
-          id="btn-export-video"
-          type="button"
-          role="menuitem"
-          class="w-full text-left px-3 py-2 text-xs text-white hover:bg-white/10 transition-colors cursor-pointer flex flex-col gap-0.5"
-        >
-          <span class="font-semibold">Export Video (MP4 / WebM)</span>
-          <span class="text-2xs text-slate-400">Deterministic frame-by-frame render</span>
-        </button>
-        <div class="my-1 border-t border-white/10"></div>
-        <button
-          id="btn-export-bundle-zip"
-          type="button"
-          role="menuitem"
-          class="w-full text-left px-3 py-2 text-xs text-white hover:bg-white/10 transition-colors cursor-pointer flex flex-col gap-0.5"
-        >
-          <span class="font-semibold">Export JSON + Assets (.zip)</span>
-          <span class="text-2xs text-slate-400">project.json with referenced assets/</span>
-        </button>
-        <button
-          id="btn-export-json-only"
-          type="button"
-          role="menuitem"
-          class="w-full text-left px-3 py-2 text-xs text-slate-200 hover:bg-white/10 transition-colors cursor-pointer flex flex-col gap-0.5"
-        >
-          <span class="font-medium">Download JSON only</span>
-          <span class="text-2xs text-slate-400">Clean internal /assets/... references</span>
-        </button>
-      </div>
-    </div>
-  </div>
+  <HeaderPresetNav client:load />
+  <HeaderExportControls client:load />
 </header>

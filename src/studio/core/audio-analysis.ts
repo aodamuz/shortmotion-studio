@@ -3,7 +3,7 @@ import type {
   AudioFrameSample,
   BandEnergies,
   DemoBeatPCM,
-} from "../types";
+} from "@studio/types";
 import { clamp, lerp, mulberry32 } from "./math";
 
 const NUM_SPECTRUM_BINS = 24;

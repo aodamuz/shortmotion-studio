@@ -1,11 +1,11 @@
 import * as PIXI from "pixi.js";
-import { hexToInt } from "../core/math";
+import { hexToInt } from "@studio/core/math";
 import type {
   KineticHeadlineObj,
   KineticUnit,
   SceneMarker,
   SublineGroupObj,
-} from "../types";
+} from "@studio/types";
 
 export function createKineticHeadline(marker: SceneMarker): KineticHeadlineObj {
   const container = new PIXI.Container();
