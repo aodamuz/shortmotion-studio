@@ -1,284 +1,435 @@
 import {
   analyzePCMToEnvelopeBank,
-  encodeMonoWavBuffer,
-  evaluateAudioAtTime,
   generateDemoBeatPCM,
 } from "@studio/core/audio-analysis";
 import { clamp } from "@studio/core/math";
-import type { EffectiveAudioSample, GuideAudioState } from "@studio/types";
-import { resolveBundledAssetUrl } from "./media-manager";
+import { mixAudioEnvelopesAtTime } from "@studio/core/timeline-math";
+import type {
+  AudioClip,
+  AudioEnvelopeBank,
+  AudioFrameSample,
+  DecodedAudioAsset,
+} from "@studio/types";
+import type { MediaManager } from "./media-manager";
+
+interface ScheduledNodePair {
+  source: AudioBufferSourceNode;
+  gain: GainNode;
+}
 
 export class AudioManager {
-  public state: GuideAudioState = {
-    fileName: "",
-    url: "",
-    buffer: null,
-    element: null,
-    peaks: null,
-    bassPeaks: null,
-    bank: null,
-    muted: false,
-    isDemo: false,
-  };
+  private readonly decodedAssets = new Map<string, DecodedAudioAsset>();
+  private readonly pendingLoads = new Map<string, Promise<DecodedAudioAsset | null>>();
+  private audioCtx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private activeNodes: ScheduledNodePair[] = [];
+  private muted = false;
 
-  public getEffectiveAudio(
-    t: number,
-    audioReactivity: number
-  ): EffectiveAudioSample {
-    const raw = evaluateAudioAtTime(this.state.bank, t);
-    const react = Number.isFinite(audioReactivity) ? audioReactivity : 1.0;
-    if (!raw.active || react <= 0.001) {
-      return {
-        active: raw.active,
-        reactivity: react,
-        bass: 0,
-        mid: 0,
-        high: 0,
-        rms: 0,
-        transient: 0,
-        bins: raw.bins,
-      };
-    }
-    return {
-      active: true,
-      reactivity: react,
-      bass: clamp(raw.bass * react, 0, 1.5),
-      mid: clamp(raw.mid * react, 0, 1.5),
-      high: clamp(raw.high * react, 0, 1.5),
-      rms: clamp(raw.rms * react, 0, 1.5),
-      transient: clamp(raw.transient * react, 0, 1.5),
-      bins: raw.bins,
-    };
+  public isMuted(): boolean {
+    return this.muted;
   }
 
-  public disposeCurrent(): void {
-    if (this.state.element) {
-      this.state.element.pause();
-      this.state.element.src = "";
+  public setMuted(muted: boolean): boolean {
+    this.muted = muted;
+    if (this.masterGain && this.audioCtx) {
+      this.masterGain.gain.setTargetAtTime(
+        muted ? 0 : 1,
+        this.audioCtx.currentTime,
+        0.015
+      );
     }
-    if (this.state.url && this.state.url.startsWith("blob:")) {
-      URL.revokeObjectURL(this.state.url);
-    }
+    return this.muted;
   }
 
-  public createAudioElement(url: string, loop = false): HTMLAudioElement {
-    const audioEl = new Audio();
-    audioEl.preload = "auto";
-    audioEl.loop = loop;
-    audioEl.muted = this.state.muted;
-    audioEl.src = url;
-    audioEl.load();
-    return audioEl;
+  public toggleMute(): boolean {
+    return this.setMuted(!this.muted);
   }
 
-  public loadDemoBeat(durationSec: number): GuideAudioState {
-    this.disposeCurrent();
-    const dur = Math.max(durationSec, 12);
-    const pcm = generateDemoBeatPCM(dur, 22050);
+  public getDecodedAsset(assetId: string): DecodedAudioAsset | undefined {
+    return this.decodedAssets.get(assetId);
+  }
+
+  private ensureAudioContext(): AudioContext | null {
+    if (typeof window === "undefined") return null;
+    if (!this.audioCtx) {
+      const Ctx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext })
+          .webkitAudioContext;
+      if (!Ctx) return null;
+      this.audioCtx = new Ctx();
+      this.masterGain = this.audioCtx.createGain();
+      this.masterGain.gain.value = this.muted ? 0 : 1;
+      this.masterGain.connect(this.audioCtx.destination);
+    }
+    if (this.audioCtx.state === "suspended") {
+      this.audioCtx.resume().catch(() => {});
+    }
+    return this.audioCtx;
+  }
+
+  public ensureDemoBeatAsset(durationSec = 12): DecodedAudioAsset {
+    const dur = Math.max(12, durationSec);
+    const existing = this.decodedAssets.get("demo-beat");
+    if (existing && existing.duration >= dur - 0.1 && existing.buffer) {
+      return existing;
+    }
+
+    const pcm = generateDemoBeatPCM(dur, 44100);
     const bank = analyzePCMToEnvelopeBank(
       pcm.samples,
       pcm.sampleRate,
       pcm.duration
     );
-    const wavBuffer = encodeMonoWavBuffer(pcm.samples, pcm.sampleRate);
-    const url = URL.createObjectURL(new Blob([wavBuffer], { type: "audio/wav" }));
-    const audioEl = this.createAudioElement(url, true);
 
-    this.state = {
-      fileName: "AERO-X1 Demo Beat (128 BPM)",
-      url,
-      buffer: null,
-      element: audioEl,
+    let buffer: AudioBuffer | null = null;
+    const ctx = this.ensureAudioContext();
+    if (ctx) {
+      buffer = ctx.createBuffer(1, pcm.samples.length, pcm.sampleRate);
+      buffer.copyToChannel(new Float32Array(pcm.samples), 0);
+    }
+
+    const entry: DecodedAudioAsset = {
+      assetId: "demo-beat",
+      fileName: "Demo Beat 128 BPM",
+      url: "",
+      buffer,
       peaks: bank.peaks,
       bassPeaks: bank.bassPeaks,
       bank,
-      muted: this.state.muted,
+      duration: pcm.duration,
       isDemo: true,
     };
-    return this.state;
+    this.decodedAssets.set("demo-beat", entry);
+    return entry;
   }
 
-  private async decodeAndBuildState(
+  public async decodeFromArrayBuffer(
+    assetId: string,
     arrayBuf: ArrayBuffer,
-    url: string,
-    fileName: string
-  ): Promise<GuideAudioState> {
-    let decoded: AudioBuffer | null = null;
-    let bank: GuideAudioState["bank"] = null;
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext: typeof AudioContext })
-        .webkitAudioContext;
-
-    if (AudioCtx) {
-      const audioCtx = new AudioCtx();
-      try {
-        // Clone buffer so decodeAudioData never neuters the caller's copy
-        decoded = await audioCtx.decodeAudioData(arrayBuf.slice(0));
-        bank = analyzePCMToEnvelopeBank(
-          decoded.getChannelData(0),
-          decoded.sampleRate,
-          decoded.duration
-        );
-      } catch (err) {
-        console.warn("AudioContext decode fallback to HTMLAudioElement:", err);
-      } finally {
-        await audioCtx.close().catch(() => {});
-      }
-    }
-
-    this.disposeCurrent();
-    const audioEl = this.createAudioElement(url, false);
-
-    // If Web Audio decoding failed, still wait briefly for HTMLAudioElement metadata
-    if (!decoded) {
-      await new Promise<void>((resolve) => {
-        if (audioEl.readyState >= 1) {
-          resolve();
-          return;
-        }
-        const done = () => {
-          audioEl.removeEventListener("loadedmetadata", done);
-          audioEl.removeEventListener("error", done);
-          resolve();
-        };
-        audioEl.addEventListener("loadedmetadata", done, { once: true });
-        audioEl.addEventListener("error", done, { once: true });
-        window.setTimeout(done, 1500);
-      });
-    }
-
-    this.state = {
-      fileName,
-      url,
-      buffer: decoded,
-      element: audioEl,
-      peaks: bank?.peaks ?? null,
-      bassPeaks: bank?.bassPeaks ?? null,
-      bank,
-      muted: this.state.muted,
-      isDemo: false,
-    };
-    return this.state;
-  }
-
-  public async loadFromFile(file: File): Promise<GuideAudioState> {
-    const url = URL.createObjectURL(file);
+    fileName: string,
+    url: string
+  ): Promise<DecodedAudioAsset | null> {
+    const ctx = this.ensureAudioContext();
+    if (!ctx) return null;
     try {
-      const arrayBuf = await file.arrayBuffer();
-      if (arrayBuf.byteLength === 0) {
-        throw new Error("Empty audio file.");
-      }
-      return await this.decodeAndBuildState(arrayBuf, url, file.name);
-    } catch (err) {
-      URL.revokeObjectURL(url);
-      throw err;
-    }
-  }
-
-  public async loadBundledPromoAudio(fallbackDuration: number): Promise<boolean> {
-    const audioUrl = resolveBundledAssetUrl("promo.wav", "audio");
-    const ok = await this.loadFromUrl(audioUrl, "promo.wav");
-    if (ok) return true;
-    this.loadDemoBeat(fallbackDuration);
-    return false;
-  }
-
-  public async loadFromUrl(
-    url: string,
-    fileName: string
-  ): Promise<boolean> {
-    try {
-      const res = await fetch(url);
-      if (!res.ok) return false;
-      const arrayBuf = await res.arrayBuffer();
-      if (arrayBuf.byteLength <= 44) return false;
-      const lower = fileName.toLowerCase();
-      const mimeType = lower.endsWith(".mp3")
-        ? "audio/mpeg"
-        : lower.endsWith(".ogg")
-          ? "audio/ogg"
-          : lower.endsWith(".m4a") || lower.endsWith(".aac")
-            ? "audio/mp4"
-            : lower.endsWith(".flac")
-              ? "audio/flac"
-              : "audio/wav";
-      const objUrl = URL.createObjectURL(
-        new Blob([arrayBuf], { type: mimeType })
+      const decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
+      const bank = analyzePCMToEnvelopeBank(
+        decoded.getChannelData(0),
+        decoded.sampleRate,
+        decoded.duration
       );
+      const entry: DecodedAudioAsset = {
+        assetId,
+        fileName,
+        url,
+        buffer: decoded,
+        peaks: bank.peaks,
+        bassPeaks: bank.bassPeaks,
+        bank,
+        duration: decoded.duration,
+        isDemo: false,
+      };
+      this.decodedAssets.set(assetId, entry);
+      return entry;
+    } catch (err) {
+      console.warn("Audio decode error:", err);
+      return null;
+    }
+  }
+
+  public invalidateAsset(assetId: string): void {
+    this.decodedAssets.delete(assetId);
+    this.pendingLoads.delete(assetId);
+  }
+
+  public async ensureClipAssetLoaded(
+    clip: AudioClip,
+    mediaManager: MediaManager
+  ): Promise<DecodedAudioAsset | null> {
+    if (clip.assetId === "demo-beat") {
+      return this.ensureDemoBeatAsset(Math.max(12, clip.duration));
+    }
+    const existing = this.decodedAssets.get(clip.assetId);
+    if (existing?.buffer) return existing;
+
+    const pending = this.pendingLoads.get(clip.assetId);
+    if (pending) return pending;
+
+    const task = (async (): Promise<DecodedAudioAsset | null> => {
       try {
-        await this.decodeAndBuildState(arrayBuf, objUrl, fileName);
-        return true;
+        const asset = mediaManager.get(clip.assetId);
+        if (asset?.file) {
+          const buf = await asset.file.arrayBuffer();
+          return await this.decodeFromArrayBuffer(
+            clip.assetId,
+            buf,
+            asset.fileName || asset.name,
+            asset.url
+          );
+        }
+        const fetchUrl =
+          asset?.url || (clip.assetId === "audio-promo" ? "" : clip.assetPath || "");
+        if (fetchUrl) {
+          const res = await fetch(fetchUrl);
+          if (res.ok) {
+            const buf = await res.arrayBuffer();
+            if (buf.byteLength > 44) {
+              return await this.decodeFromArrayBuffer(
+                clip.assetId,
+                buf,
+                asset?.fileName || clip.label,
+                fetchUrl
+              );
+            }
+          }
+        }
+        // Fallback so demo scenes wired to promo.wav still play & display waveform if file is absent
+        if (clip.assetId === "audio-promo") {
+          const fallback = this.ensureDemoBeatAsset(Math.max(29, clip.duration));
+          const cloned: DecodedAudioAsset = {
+            ...fallback,
+            assetId: "audio-promo",
+            fileName: "promo.wav (fallback beat)",
+            isDemo: true,
+          };
+          this.decodedAssets.set("audio-promo", cloned);
+          return cloned;
+        }
+        return null;
       } catch {
-        URL.revokeObjectURL(objUrl);
-        return false;
+        return null;
+      } finally {
+        this.pendingLoads.delete(clip.assetId);
       }
-    } catch {
-      return false;
+    })();
+
+    this.pendingLoads.set(clip.assetId, task);
+    return task;
+  }
+
+  public async syncClips(
+    clips: ReadonlyArray<AudioClip>,
+    mediaManager: MediaManager
+  ): Promise<void> {
+    await Promise.all(
+      clips.map((clip) => this.ensureClipAssetLoaded(clip, mediaManager))
+    );
+  }
+
+  public getMixedAudioAtTime(
+    clips: ReadonlyArray<AudioClip>,
+    t: number
+  ): AudioFrameSample {
+    const banks = new Map<string, AudioEnvelopeBank | null>();
+    for (const clip of clips) {
+      if (!banks.has(clip.assetId)) {
+        const decoded =
+          this.decodedAssets.get(clip.assetId) ??
+          (clip.assetId === "demo-beat"
+            ? this.ensureDemoBeatAsset(clip.duration)
+            : undefined);
+        banks.set(clip.assetId, decoded?.bank ?? null);
+      }
+    }
+    return mixAudioEnvelopesAtTime(clips, banks, t);
+  }
+
+  public stopPlayback(): void {
+    for (const pair of this.activeNodes) {
+      try {
+        pair.source.stop();
+        pair.source.disconnect();
+        pair.gain.disconnect();
+      } catch {
+        // Ignore already-stopped nodes
+      }
+    }
+    this.activeNodes = [];
+  }
+
+  public startPlayback(clips: ReadonlyArray<AudioClip>, fromTime: number): void {
+    this.stopPlayback();
+    if (!clips.length) return;
+    const ctx = this.ensureAudioContext();
+    if (!ctx || !this.masterGain) return;
+
+    const nowCtx = ctx.currentTime + 0.02;
+
+    for (const clip of clips) {
+      if (clip.muted) continue;
+      const decoded =
+        this.decodedAssets.get(clip.assetId) ??
+        (clip.assetId === "demo-beat"
+          ? this.ensureDemoBeatAsset(clip.duration)
+          : undefined);
+      const buffer = decoded?.buffer;
+      if (!buffer || buffer.duration <= 0.02) continue;
+
+      const clipEnd = clip.startTime + clip.duration;
+      if (clipEnd <= fromTime + 0.01) continue;
+
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.loop = clip.duration > buffer.duration + 0.02;
+
+      const gainNode = ctx.createGain();
+      const baseVol = clamp(clip.volume ?? 1, 0, 1.5);
+      const fadeIn = Math.max(0, clip.fadeIn || 0);
+      const fadeOut = Math.max(0, clip.fadeOut || 0);
+
+      const whenStart =
+        clip.startTime >= fromTime
+          ? nowCtx + (clip.startTime - fromTime)
+          : nowCtx;
+      const offsetInClip = Math.max(0, fromTime - clip.startTime);
+      const remainingDur = Math.max(0.02, clipEnd - Math.max(fromTime, clip.startTime));
+      const bufferOffset = offsetInClip % buffer.duration;
+
+      const absClipStart = nowCtx + (clip.startTime - fromTime);
+      const absClipEnd = absClipStart + clip.duration;
+
+      // Schedule optional fades accurately onto AudioParam
+      if (fadeIn > 0.01 && offsetInClip < fadeIn) {
+        const startRatio = clamp(offsetInClip / fadeIn, 0, 1);
+        gainNode.gain.setValueAtTime(baseVol * startRatio, whenStart);
+        gainNode.gain.linearRampToValueAtTime(baseVol, absClipStart + fadeIn);
+      } else {
+        gainNode.gain.setValueAtTime(baseVol, whenStart);
+      }
+
+      if (fadeOut > 0.01) {
+        const fadeOutStart = Math.max(whenStart, absClipEnd - fadeOut);
+        if (absClipEnd > whenStart) {
+          if (fadeOutStart > whenStart) {
+            gainNode.gain.setValueAtTime(baseVol, fadeOutStart);
+          } else {
+            const remRatio = clamp((absClipEnd - whenStart) / fadeOut, 0, 1);
+            gainNode.gain.setValueAtTime(baseVol * remRatio, whenStart);
+          }
+          gainNode.gain.linearRampToValueAtTime(0, absClipEnd);
+        }
+      }
+
+      src.connect(gainNode);
+      gainNode.connect(this.masterGain);
+      src.start(whenStart, bufferOffset, remainingDur);
+      this.activeNodes.push({ source: src, gain: gainNode });
     }
   }
 
-  public clear(): void {
-    this.disposeCurrent();
-    this.state = {
-      fileName: "",
-      url: "",
-      buffer: null,
-      element: null,
-      peaks: null,
-      bassPeaks: null,
-      bank: null,
-      muted: this.state.muted,
-      isDemo: false,
-    };
-  }
+  public async renderOfflineAudioMix(
+    clips: ReadonlyArray<AudioClip>,
+    totalDuration: number,
+    sampleRate = 48000
+  ): Promise<AudioBuffer | null> {
+    const activeClips = clips.filter((c) => !c.muted && c.duration > 0.02);
+    if (activeClips.length === 0) return null;
 
-  public dispose(): void {
-    this.clear();
-  }
-
-  public toggleMute(): boolean {
-    this.state.muted = !this.state.muted;
-    if (this.state.element) {
-      this.state.element.muted = this.state.muted;
+    if (typeof window === "undefined" || !window.OfflineAudioContext) {
+      return null;
     }
-    return this.state.muted;
+
+    const totalFrames = Math.max(1, Math.ceil(totalDuration * sampleRate));
+    const offline = new window.OfflineAudioContext(2, totalFrames, sampleRate);
+    let scheduledAny = false;
+
+    for (const clip of activeClips) {
+      let decoded = this.decodedAssets.get(clip.assetId);
+      if (!decoded && clip.assetId === "demo-beat") {
+        decoded = this.ensureDemoBeatAsset(clip.duration);
+      }
+      const buf = decoded?.buffer;
+      if (!buf || buf.duration <= 0.02) continue;
+
+      const src = offline.createBufferSource();
+      src.buffer = buf;
+      src.loop = clip.duration > buf.duration + 0.02;
+
+      const gainNode = offline.createGain();
+      const baseVol = clamp(clip.volume ?? 1, 0, 1.5);
+      const fadeIn = Math.max(0, clip.fadeIn || 0);
+      const fadeOut = Math.max(0, clip.fadeOut || 0);
+      const clipStart = Math.max(0, clip.startTime);
+      const clipEnd = Math.min(totalDuration, clip.startTime + clip.duration);
+      const playDur = Math.max(0, clipEnd - clipStart);
+      if (playDur <= 0.01) continue;
+
+      if (fadeIn > 0.01) {
+        gainNode.gain.setValueAtTime(0, clipStart);
+        gainNode.gain.linearRampToValueAtTime(
+          baseVol,
+          Math.min(clipEnd, clipStart + fadeIn)
+        );
+      } else {
+        gainNode.gain.setValueAtTime(baseVol, clipStart);
+      }
+
+      if (fadeOut > 0.01) {
+        const foStart = Math.max(clipStart, clipEnd - fadeOut);
+        gainNode.gain.setValueAtTime(baseVol, foStart);
+        gainNode.gain.linearRampToValueAtTime(0, clipEnd);
+      }
+
+      src.connect(gainNode);
+      gainNode.connect(offline.destination);
+      src.start(clipStart, 0, playDur);
+      scheduledAny = true;
+    }
+
+    if (!scheduledAny) return null;
+    return offline.startRendering();
   }
 
-  public drawWaveform(canvas: HTMLCanvasElement | null): void {
-    if (!canvas?.parentElement) return;
-    const rect = canvas.parentElement.getBoundingClientRect();
-    const nextW = Math.max(300, Math.floor(rect.width));
-    const nextH = Math.max(40, Math.floor(rect.height));
-    if (canvas.width !== nextW) canvas.width = nextW;
-    if (canvas.height !== nextH) canvas.height = nextH;
+  public drawClipWaveform(
+    canvas: HTMLCanvasElement | null,
+    assetId: string,
+    accentHex = "#38BDF8"
+  ): void {
+    if (!canvas) return;
+    const width = Math.max(80, canvas.clientWidth || canvas.width || 160);
+    const height = Math.max(20, canvas.clientHeight || canvas.height || 28);
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
 
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
+    ctx.clearRect(0, 0, width, height);
 
-    ctx.clearRect(0, 0, nextW, nextH);
-    const peaks = this.state.peaks;
-    if (!peaks) return;
+    const decoded =
+      this.decodedAssets.get(assetId) ??
+      (assetId === "demo-beat" ? this.ensureDemoBeatAsset(12) : undefined);
+    const peaks = decoded?.peaks;
+    if (!peaks || peaks.length === 0) return;
 
-    const bassPeaks = this.state.bassPeaks;
-    const midY = nextH / 2;
-    const barW = nextW / peaks.length;
+    const midY = height * 0.5;
+    const barCount = Math.min(peaks.length, Math.max(24, Math.floor(width / 3)));
+    const step = peaks.length / barCount;
+    const barW = width / barCount;
     const drawW = Math.max(1, barW - 1);
 
-    ctx.fillStyle = "rgba(56, 189, 248, 0.55)";
-    for (let i = 0; i < peaks.length; i++) {
-      const barH = Math.max(2, peaks[i] * (nextH * 0.8));
-      ctx.fillRect(i * barW, midY - barH / 2, drawW, barH);
+    ctx.fillStyle = accentHex;
+    ctx.globalAlpha = 0.65;
+    for (let i = 0; i < barCount; i++) {
+      const pIdx = Math.min(peaks.length - 1, Math.floor(i * step));
+      const amp = peaks[pIdx] || 0;
+      const barH = Math.max(2, amp * (height * 0.85));
+      ctx.fillRect(i * barW, midY - barH * 0.5, drawW, barH);
     }
+    ctx.globalAlpha = 1;
+  }
 
-    if (bassPeaks) {
-      ctx.fillStyle = "#FF4D2E";
-      for (let i = 0; i < peaks.length; i++) {
-        if (bassPeaks[i] > 0.15) {
-          const bassH = Math.max(2, bassPeaks[i] * (nextH * 0.52));
-          ctx.fillRect(i * barW, midY - bassH / 2, drawW, bassH);
-        }
-      }
+  public clearAll(): void {
+    this.stopPlayback();
+  }
+
+  public dispose(): void {
+    this.stopPlayback();
+    this.decodedAssets.clear();
+    if (this.audioCtx) {
+      this.audioCtx.close().catch(() => {});
+      this.audioCtx = null;
+      this.masterGain = null;
     }
   }
 }

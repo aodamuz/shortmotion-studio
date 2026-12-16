@@ -1,5 +1,4 @@
 ---
-import MainHeader from "@components/MainHeader.astro";
 import MainFooter from "@components/MainFooter.astro";
 import Layout from "@layouts/Layout.astro";
 import StudioMain from "@components/StudioMain.astro";
@@ -9,8 +8,6 @@ const initialManifest = await listStoredMediaAssets();
 ---
 
 <Layout>
-  <MainHeader />
-
   <StudioMain initialAssets={initialManifest.items} />
 
   <MainFooter />

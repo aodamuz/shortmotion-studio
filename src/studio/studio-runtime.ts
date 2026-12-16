@@ -1,38 +1,68 @@
 import { matchesAssetCategoryFilter } from "@studio/core/assets-catalog";
-import { clamp, computeActiveSceneState } from "@studio/core/math";
+import { clamp } from "@studio/core/math";
 import {
-  createApparelPromoProjectScript,
-  createDefaultProjectScript,
+  createBlankProjectScript,
+  createDemoProjectScript,
   validateAndNormalizeProjectScript,
 } from "@studio/core/presets";
+import {
+  computeSnappedClipBounds,
+  evaluateActiveScenesAtTime,
+} from "@studio/core/timeline-math";
 import {
   buildPortableProjectJson,
   downloadProjectJsonOnly,
   exportProjectBundleZip,
 } from "@studio/export/bundle-exporter";
-import { detectExportMode, VideoExporter } from "@studio/export/video-exporter";
+import { VideoExporter } from "@studio/export/video-exporter";
 import { AudioManager } from "@studio/media/audio-manager";
 import { MediaManager } from "@studio/media/media-manager";
 import { requiresEngineRebuild, StageEngine } from "@studio/renderer/stage-engine";
-import { playbackStore } from "@studio/store/playback-store";
-import { projectStore } from "@studio/store/project-store";
 import {
-  addMarkerToScript,
   formatActiveSceneLabel,
-  type MarkerPatch,
-  parseRoundedTime,
-  removeMarkerFromScript,
+  playbackStore,
+} from "@studio/store/playback-store";
+import {
+  type MediaPickerTarget,
+  projectStore,
   toMediaAssetSummaries,
+} from "@studio/store/project-store";
+import {
+  addAudioClipToScript,
+  addMarkerToScript,
+  createAudioClip,
+  type MarkerPatch,
+  removeAudioClipFromScript,
+  removeMarkerFromScript,
+  reorderLayerInMarker,
+  updateAudioClipInScript,
   updateMarkerInScript,
 } from "@studio/store/studio-helpers";
 import type {
   ActiveSceneState,
-  EffectiveAudioSample,
-  PresetId,
-  ProjectScript,
+  AudioClip,
+  SceneLayerType,
   SidebarTab,
   VideoAspectRatio,
 } from "@studio/types";
+
+function buildLayerPositionPatch(
+  layer: SceneLayerType | "subline",
+  coords: { x?: number; y?: number }
+): MarkerPatch | null {
+  if (layer === "background") return null;
+  if (layer === "subline") {
+    return {
+      layers: {
+        text: {
+          ...(coords.x !== undefined ? { sublineX: coords.x } : {}),
+          ...(coords.y !== undefined ? { sublineY: coords.y } : {}),
+        },
+      },
+    };
+  }
+  return { layers: { [layer]: coords } };
+}
 
 class StudioRuntime {
   private readonly mediaManager = new MediaManager();
@@ -44,11 +74,18 @@ class StudioRuntime {
     this.audioManager
   );
 
-  private waveformCanvas: HTMLCanvasElement | null = null;
   private bootstrapping = false;
   private bootstrapped = false;
   private lastRafTimestamp = 0;
   private rafId = 0;
+
+  public getStageEngine(): StageEngine {
+    return this.stageEngine;
+  }
+
+  public getAudioManager(): AudioManager {
+    return this.audioManager;
+  }
 
   public async bootstrapStage(viewportEl: HTMLElement): Promise<void> {
     if (this.bootstrapped) {
@@ -60,11 +97,6 @@ class StudioRuntime {
     this.bootstrapping = true;
 
     try {
-      const mode = detectExportMode();
-      projectStore.setState({
-        exportModeLabel: mode === "mp4" ? "MP4 WebCodecs" : "WebM Offline [file://]",
-      });
-
       await this.stageEngine.init(viewportEl);
       this.stageEngine.setAsyncFrameReadyHandler(() => {
         const { isPlaying } = playbackStore.getState();
@@ -75,23 +107,24 @@ class StudioRuntime {
 
       await this.mediaManager.loadContainerAssets();
       this.syncAssetsToStore();
-      await this.loadInitialAudio(true);
 
-      this.rebuildEngine(0.45);
+      // Default project starts completely blank cleanly without preloading audio
+      const blank = validateAndNormalizeProjectScript(createBlankProjectScript());
+      projectStore.setState({
+        isDemoLoaded: false,
+        script: blank,
+        selectedMarkerId: blank.markers[0].id,
+        selectedAudioClipId: null,
+        sceneChannelCount: 1,
+        audioChannelCount: 1,
+      });
+
+      this.rebuildEngine(0);
       this.bootstrapped = true;
       projectStore.setState({ studioReady: true });
     } finally {
       this.bootstrapping = false;
     }
-  }
-
-  public attachWaveformCanvas(canvas: HTMLCanvasElement | null): void {
-    this.waveformCanvas = canvas;
-    this.audioManager.drawWaveform(canvas);
-  }
-
-  public redrawWaveform(): void {
-    this.audioManager.drawWaveform(this.waveformCanvas);
   }
 
   private syncAssetsToStore(): void {
@@ -110,14 +143,14 @@ class StudioRuntime {
 
   public async refreshContainerAssets(): Promise<void> {
     projectStore.getState().setMediaUploadStatus({
-      message: "Refreshing assets...",
+      message: "Sincronizando galería...",
       isError: false,
     });
     await this.mediaManager.loadContainerAssets(true);
     this.syncAssetsToStore();
     this.rebuildEngine();
     const count = Math.max(0, this.mediaManager.size - 1);
-    const msg = `Synced ${count} asset${count === 1 ? "" : "s"}.`;
+    const msg = `Galería lista (${count} archivo${count === 1 ? "" : "s"}).`;
     projectStore.getState().setMediaUploadStatus({
       message: msg,
       isError: false,
@@ -153,36 +186,93 @@ class StudioRuntime {
     });
   }
 
-  public loadPreset(preset: PresetId): void {
+  public loadBlankProject(): void {
     this.pause();
-    const raw =
-      preset === "apparel"
-        ? createApparelPromoProjectScript()
-        : createDefaultProjectScript();
-    const nextScript = validateAndNormalizeProjectScript(raw);
+    this.audioManager.clearAll();
+    const blank = validateAndNormalizeProjectScript(createBlankProjectScript());
     projectStore.setState({
-      activePreset: preset,
-      script: nextScript,
-      selectedMarkerId: nextScript.markers[0].id,
+      isDemoLoaded: false,
+      script: blank,
+      selectedMarkerId: blank.markers[0].id,
+      selectedAudioClipId: null,
+      selectedLayer: "text",
+      inspectorFocus: "text",
+      sceneChannelCount: 1,
+      audioChannelCount: 1,
     });
     this.rebuildEngine(0);
-    if (preset === "apparel") {
-      void this.loadInitialAudio();
-    } else {
-      this.loadDemoBeat();
-    }
+  }
+
+  public loadDemoProject(): void {
+    this.pause();
+    const demo = validateAndNormalizeProjectScript(createDemoProjectScript());
+    this.audioManager.ensureDemoBeatAsset(demo.duration);
+    const maxSceneTrack = demo.markers.reduce(
+      (max, m) => Math.max(max, m.trackIndex),
+      0
+    );
+    const maxAudioTrack = demo.audioTracks.reduce(
+      (max, a) => Math.max(max, a.trackIndex),
+      0
+    );
+    projectStore.setState({
+      isDemoLoaded: true,
+      script: demo,
+      selectedMarkerId: demo.markers[0].id,
+      selectedAudioClipId: null,
+      selectedLayer: "text",
+      inspectorFocus: "text",
+      sceneChannelCount: Math.max(1, maxSceneTrack + 1),
+      audioChannelCount: Math.max(1, maxAudioTrack + 1),
+    });
+    this.rebuildEngine(0);
+    void this.audioManager
+      .syncClips(demo.audioTracks, this.mediaManager)
+      .then(() => {
+        const promoDecoded = this.audioManager.getDecodedAsset("audio-promo");
+        if (promoDecoded && !promoDecoded.isDemo && promoDecoded.duration > 1) {
+          const natDur = Math.round(promoDecoded.duration * 1000) / 1000;
+          const current = projectStore.getState().script;
+          const promoClip = current.audioTracks.find(
+            (c) => c.id === "audio-promo-main"
+          );
+          if (promoClip) {
+            this.updateAudioClip(promoClip.id, {
+              naturalDuration: natDur,
+              duration: Math.max(promoClip.duration, Math.min(natDur, 90)),
+            });
+          }
+        }
+        projectStore.getState().bumpAudioDecodeVersion();
+        this.renderAtTime(playbackStore.getState().currentTime);
+      });
   }
 
   public selectMarker(markerId: string, seekIfStopped = false): void {
-    const { script } = projectStore.getState();
+    const { script, inspectorFocus } = projectStore.getState();
     const marker = script.markers.find((m) => m.id === markerId);
     if (!marker) return;
-    projectStore.setState({ selectedMarkerId: markerId });
+    projectStore.setState({
+      selectedMarkerId: markerId,
+      selectedAudioClipId: null,
+      inspectorFocus: inspectorFocus === "audio-clip" ? "text" : inspectorFocus,
+    });
     if (seekIfStopped && !playbackStore.getState().isPlaying) {
       this.renderAtTime(
         marker.startTime + Math.min(0.65, marker.duration * 0.3)
       );
     }
+  }
+
+  public selectAudioClip(clipId: string): void {
+    const { script } = projectStore.getState();
+    const clip = script.audioTracks.find((c) => c.id === clipId);
+    if (!clip) return;
+    projectStore.setState({
+      selectedAudioClipId: clipId,
+      inspectorFocus: "audio-clip",
+      sidebarTab: "scenes",
+    });
   }
 
   public updateSelectedMarker(
@@ -196,7 +286,14 @@ class StudioRuntime {
       patch,
       globalAudioReactivity
     );
-    projectStore.setState({ script: nextScript });
+    const maxTrack = nextScript.markers.reduce(
+      (m, s) => Math.max(m, s.trackIndex),
+      0
+    );
+    projectStore.setState((prev) => ({
+      script: nextScript,
+      sceneChannelCount: Math.max(prev.sceneChannelCount, maxTrack + 1),
+    }));
     if (requiresEngineRebuild(script, nextScript)) {
       this.rebuildEngine();
     } else if (this.stageEngine.app) {
@@ -205,36 +302,212 @@ class StudioRuntime {
     }
   }
 
-  public previewMarkerStartTime(markerId: string, rawStartTime: number): void {
+  public moveStageLayerCoords(
+    markerId: string,
+    layer: SceneLayerType | "subline",
+    x: number,
+    y: number
+  ): void {
     const { script } = projectStore.getState();
-    const clampedStart = clamp(
-      parseRoundedTime(rawStartTime, 0, 0),
-      0,
-      Math.max(0, script.duration - 0.4)
-    );
-    const nextMarkers = script.markers.map((m) =>
-      m.id === markerId ? { ...m, startTime: clampedStart } : m
-    );
-    projectStore.setState({
-      script: { ...script, markers: nextMarkers },
+    const patch = buildLayerPositionPatch(layer, {
+      x: Math.round(clamp(x, -1200, 1200)),
+      y: Math.round(clamp(y, -1200, 1200)),
     });
-    this.renderAtTime(playbackStore.getState().currentTime);
-  }
+    if (!patch) return;
 
-  public commitMarkerDrag(): void {
-    const { script } = projectStore.getState();
-    const normalized = validateAndNormalizeProjectScript(script);
-    projectStore.setState({ script: normalized });
-    this.rebuildEngine();
-  }
-
-  public addMarker(): void {
-    const { script } = projectStore.getState();
-    const { script: nextScript, newMarker } = addMarkerToScript(script);
+    const nextScript = updateMarkerInScript(script, markerId, patch);
     projectStore.setState({
       script: nextScript,
-      selectedMarkerId: newMarker.id,
+      selectedMarkerId: markerId,
+      selectedLayer: layer === "subline" ? "text" : layer,
+      inspectorFocus: layer === "subline" ? "text" : layer,
     });
+    if (this.stageEngine.app) {
+      this.stageEngine.updateScriptLive(nextScript);
+      this.renderAtTime(playbackStore.getState().currentTime);
+    }
+  }
+
+  public centerSelectedLayer(
+    layer: SceneLayerType | "subline",
+    axis: "both" | "x" | "y"
+  ): void {
+    const patch = buildLayerPositionPatch(layer, {
+      ...(axis === "both" || axis === "x" ? { x: 0 } : {}),
+      ...(axis === "both" || axis === "y" ? { y: 0 } : {}),
+    });
+    if (patch) {
+      this.updateSelectedMarker(patch);
+    }
+  }
+
+  public moveSelectedLayerInOrder(
+    layer: SceneLayerType,
+    direction: "up" | "down"
+  ): void {
+    const { script, selectedMarkerId } = projectStore.getState();
+    const marker =
+      script.markers.find((m) => m.id === selectedMarkerId) ??
+      script.markers[0];
+    if (!marker) return;
+    const nextOrder = reorderLayerInMarker(marker, layer, direction);
+    this.updateSelectedMarker({ layerOrder: nextOrder });
+  }
+
+  public toggleLayerVisibility(layer: SceneLayerType): void {
+    const { script, selectedMarkerId } = projectStore.getState();
+    const marker =
+      script.markers.find((m) => m.id === selectedMarkerId) ??
+      script.markers[0];
+    if (!marker) return;
+    const current = marker.layers[layer].visible;
+    this.updateSelectedMarker({
+      layers: { [layer]: { visible: !current } },
+    });
+  }
+
+  public collectSnapCandidates(
+    excludeId?: string,
+    includePlayhead = true
+  ): number[] {
+    const { script } = projectStore.getState();
+    const pts = [0, script.duration];
+    if (includePlayhead) {
+      pts.push(playbackStore.getState().currentTime);
+    }
+    for (const m of script.markers) {
+      if (m.id === excludeId) continue;
+      pts.push(m.startTime, m.startTime + m.duration);
+    }
+    for (const a of script.audioTracks) {
+      if (a.id === excludeId) continue;
+      pts.push(a.startTime, a.startTime + a.duration);
+    }
+    return pts;
+  }
+
+  public previewMarkerTimelineDrag(
+    markerId: string,
+    rawStartTime: number,
+    rawDuration: number,
+    trackIndex: number,
+    snapMode: "move" | "resize-left" | "resize-right" | "none",
+    thresholdSec = 0.22
+  ): void {
+    const { script, snapEnabled } = projectStore.getState();
+    const orig = script.markers.find((m) => m.id === markerId);
+    if (!orig) return;
+
+    const bounds = computeSnappedClipBounds({
+      origStartTime: orig.startTime,
+      origDuration: orig.duration,
+      rawStartTime,
+      rawDuration,
+      candidates: snapEnabled ? this.collectSnapCandidates(markerId, true) : [],
+      snapEnabled,
+      snapMode,
+      thresholdSec,
+    });
+
+    const nextTrack = Math.max(0, Math.floor(trackIndex));
+    const nextMarkers = script.markers.map((m) =>
+      m.id === markerId
+        ? {
+            ...m,
+            startTime: bounds.startTime,
+            duration: bounds.duration,
+            trackIndex: nextTrack,
+          }
+        : m
+    );
+    const maxEnd = Math.max(script.duration, bounds.startTime + bounds.duration);
+    projectStore.setState((prev) => ({
+      snapGuideTime: bounds.snapGuideTime,
+      sceneChannelCount: Math.max(prev.sceneChannelCount, nextTrack + 1),
+      script: {
+        ...script,
+        duration: Math.round(maxEnd * 1000) / 1000,
+        markers: nextMarkers,
+      },
+    }));
+    if (this.stageEngine.app) {
+      this.stageEngine.updateScriptLive(projectStore.getState().script);
+      this.renderAtTime(playbackStore.getState().currentTime);
+    }
+  }
+
+  public commitTimelineDrag(): void {
+    const { script } = projectStore.getState();
+    const normalized = validateAndNormalizeProjectScript(script);
+    projectStore.setState({
+      script: normalized,
+      snapGuideTime: null,
+    });
+    if (this.stageEngine.app) {
+      this.stageEngine.updateScriptLive(normalized);
+      this.renderAtTime(playbackStore.getState().currentTime);
+    }
+  }
+
+  public previewAudioClipDrag(
+    clipId: string,
+    rawStartTime: number,
+    rawDuration: number,
+    trackIndex: number,
+    snapMode: "move" | "resize-left" | "resize-right" | "none",
+    thresholdSec = 0.22
+  ): void {
+    const { script, snapEnabled } = projectStore.getState();
+    const orig = script.audioTracks.find((c) => c.id === clipId);
+    if (!orig) return;
+
+    const bounds = computeSnappedClipBounds({
+      origStartTime: orig.startTime,
+      origDuration: orig.duration,
+      rawStartTime,
+      rawDuration,
+      candidates: snapEnabled ? this.collectSnapCandidates(clipId, true) : [],
+      snapEnabled,
+      snapMode,
+      thresholdSec,
+    });
+
+    const nextTrack = Math.max(0, Math.floor(trackIndex));
+    const nextTracks = script.audioTracks.map((c) =>
+      c.id === clipId
+        ? {
+            ...c,
+            startTime: bounds.startTime,
+            duration: bounds.duration,
+            trackIndex: nextTrack,
+          }
+        : c
+    );
+    const maxEnd = Math.max(script.duration, bounds.startTime + bounds.duration);
+    projectStore.setState((prev) => ({
+      snapGuideTime: bounds.snapGuideTime,
+      audioChannelCount: Math.max(prev.audioChannelCount, nextTrack + 1),
+      script: {
+        ...script,
+        duration: Math.round(maxEnd * 1000) / 1000,
+        audioTracks: nextTracks,
+      },
+    }));
+  }
+
+  public addMarker(trackIndex = 0): void {
+    const { script } = projectStore.getState();
+    const { script: nextScript, newMarker } = addMarkerToScript(
+      script,
+      undefined,
+      trackIndex
+    );
+    projectStore.setState((prev) => ({
+      script: nextScript,
+      selectedMarkerId: newMarker.id,
+      selectedAudioClipId: null,
+      sceneChannelCount: Math.max(prev.sceneChannelCount, trackIndex + 1),
+    }));
     this.rebuildEngine(newMarker.startTime + 0.1);
   }
 
@@ -249,16 +522,169 @@ class StudioRuntime {
     this.rebuildEngine();
   }
 
-  public jumpToPortal(): void {
-    this.pause();
+  public async addAudioClipFromAsset(
+    assetId: string,
+    trackIndex = 0,
+    startTime?: number
+  ): Promise<void> {
     const { script } = projectStore.getState();
-    const portalScene =
-      script.markers.find((m) => m.transition === "portal-x1000") ||
-      script.markers[2] ||
-      script.markers[0];
-    if (!portalScene) return;
-    projectStore.setState({ selectedMarkerId: portalScene.id });
-    this.renderAtTime(Math.max(0, portalScene.startTime - 0.12));
+    let label = "Clip de Audio";
+    let assetPath: string | undefined;
+    let natDur: number | undefined;
+
+    if (assetId === "demo-beat") {
+      label = "Demo Beat 128 BPM";
+      const dec = this.audioManager.ensureDemoBeatAsset(script.duration);
+      natDur = dec.duration;
+    } else {
+      const asset = this.mediaManager.get(assetId);
+      if (asset) {
+        label = asset.name;
+        if (asset.relativePath) {
+          assetPath = `/${asset.relativePath.replace(/^\/+/, "")}`;
+        }
+      }
+      const placeholderClip: AudioClip = {
+        id: "tmp",
+        label,
+        assetId,
+        assetPath,
+        startTime: 0,
+        duration: 6,
+        trackIndex,
+        volume: 1,
+        fadeIn: 0,
+        fadeOut: 0,
+      };
+      const decoded = await this.audioManager.ensureClipAssetLoaded(
+        placeholderClip,
+        this.mediaManager
+      );
+      if (decoded?.duration) {
+        natDur = decoded.duration;
+      }
+    }
+
+    const latest = projectStore.getState().script;
+    const clip = createAudioClip(latest, {
+      label,
+      assetId,
+      assetPath,
+      trackIndex,
+      startTime,
+      naturalDuration: natDur,
+      duration: natDur ? Math.min(Math.max(4, natDur), Math.max(6, latest.duration)) : undefined,
+    });
+    const nextScript = addAudioClipToScript(latest, clip);
+    projectStore.setState((prev) => ({
+      script: nextScript,
+      selectedAudioClipId: clip.id,
+      inspectorFocus: "audio-clip",
+      audioChannelCount: Math.max(prev.audioChannelCount, clip.trackIndex + 1),
+      audioDecodeVersion: prev.audioDecodeVersion + 1,
+    }));
+    this.renderAtTime(playbackStore.getState().currentTime);
+  }
+
+  public updateAudioClip(clipId: string, patch: Partial<AudioClip>): void {
+    const { script } = projectStore.getState();
+    const nextScript = updateAudioClipInScript(script, clipId, patch);
+    projectStore.setState((prev) => ({
+      script: nextScript,
+      audioChannelCount: Math.max(
+        prev.audioChannelCount,
+        nextScript.audioTracks.reduce((m, c) => Math.max(m, c.trackIndex), 0) + 1
+      ),
+    }));
+    this.renderAtTime(playbackStore.getState().currentTime);
+  }
+
+  public deleteAudioClip(clipId: string): void {
+    const { script, selectedAudioClipId } = projectStore.getState();
+    const nextScript = removeAudioClipFromScript(script, clipId);
+    projectStore.setState({
+      script: nextScript,
+      selectedAudioClipId:
+        selectedAudioClipId === clipId ? null : selectedAudioClipId,
+      inspectorFocus: selectedAudioClipId === clipId ? "text" : projectStore.getState().inspectorFocus,
+    });
+    this.renderAtTime(playbackStore.getState().currentTime);
+  }
+
+  public openMediaPicker(target: MediaPickerTarget): void {
+    projectStore.getState().setMediaPickerTarget(target);
+    void this.syncContainerAssetsIfChanged();
+  }
+
+  public closeMediaPicker(): void {
+    projectStore.getState().setMediaPickerTarget(null);
+  }
+
+  public async assignMediaPickerAsset(assetId: string): Promise<void> {
+    const target = projectStore.getState().mediaPickerTarget;
+    if (!target) return;
+    const asset = assetId ? this.mediaManager.get(assetId) : undefined;
+
+    if (target.mode === "background") {
+      this.updateSelectedMarker({
+        layers: {
+          background: {
+            mode: assetId ? "media" : "none",
+            mediaId: assetId,
+          },
+        },
+      });
+    } else if (target.mode === "video") {
+      const natDur =
+        asset?.kind === "video" && asset.duration && asset.duration > 0
+          ? Math.round(asset.duration * 1000) / 1000
+          : undefined;
+      this.updateSelectedMarker({
+        layers: {
+          video: {
+            mediaId: assetId,
+            naturalDuration: natDur,
+            visible: true,
+          },
+        },
+      });
+    } else if (target.mode === "image") {
+      this.updateSelectedMarker({
+        layers: {
+          image: {
+            mediaId: assetId,
+            visible: true,
+          },
+        },
+      });
+    } else if (target.mode === "audio-clip") {
+      if (target.clipId && assetId) {
+        const decoded = await this.audioManager.ensureClipAssetLoaded(
+          {
+            id: target.clipId,
+            label: asset?.name || "Audio",
+            assetId,
+            startTime: 0,
+            duration: 4,
+            trackIndex: 0,
+            volume: 1,
+            fadeIn: 0,
+            fadeOut: 0,
+          },
+          this.mediaManager
+        );
+        this.updateAudioClip(target.clipId, {
+          assetId,
+          label: asset?.name || (assetId === "demo-beat" ? "Demo Beat 128 BPM" : "Audio"),
+          naturalDuration: decoded?.duration,
+        });
+        projectStore.getState().bumpAudioDecodeVersion();
+      } else if (assetId) {
+        await this.addAudioClipFromAsset(assetId, 0);
+      }
+    }
+
+    this.closeMediaPicker();
   }
 
   public getPortableJsonText(): string {
@@ -278,48 +704,35 @@ class StudioRuntime {
         0,
         nextScript.duration
       );
+      const maxSceneTrack = nextScript.markers.reduce(
+        (m, s) => Math.max(m, s.trackIndex),
+        0
+      );
+      const maxAudioTrack = nextScript.audioTracks.reduce(
+        (m, c) => Math.max(m, c.trackIndex),
+        0
+      );
       projectStore.setState({
         script: nextScript,
         selectedMarkerId: nextScript.markers[0].id,
+        selectedAudioClipId: null,
+        sceneChannelCount: Math.max(1, maxSceneTrack + 1),
+        audioChannelCount: Math.max(1, maxAudioTrack + 1),
         jsonModalOpen: false,
       });
+      void this.audioManager
+        .syncClips(nextScript.audioTracks, this.mediaManager)
+        .then(() => {
+          projectStore.getState().bumpAudioDecodeVersion();
+          this.renderAtTime(playbackStore.getState().currentTime);
+        });
       this.rebuildEngine(nextTime);
       return { ok: true };
     } catch (err) {
       return {
         ok: false,
-        error: err instanceof Error ? err.message : "Invalid JSON",
+        error: err instanceof Error ? err.message : "JSON inválido",
       };
-    }
-  }
-
-  public applyAssetAsCardMedia(assetId: string): void {
-    this.jumpToSelectedMarkerIfOutside();
-    this.updateSelectedMarker({ content: { mediaId: assetId } });
-    this.switchSidebarTab("markers");
-  }
-
-  public applyAssetAsBgMedia(assetId: string): void {
-    this.jumpToSelectedMarkerIfOutside();
-    this.updateSelectedMarker({ content: { bgMediaId: assetId } });
-    this.switchSidebarTab("markers");
-  }
-
-  private jumpToSelectedMarkerIfOutside(): void {
-    const { script, selectedMarkerId } = projectStore.getState();
-    const { isPlaying, currentTime } = playbackStore.getState();
-    const marker =
-      script.markers.find((m) => m.id === selectedMarkerId) ??
-      script.markers[0];
-    if (
-      marker &&
-      !isPlaying &&
-      (currentTime < marker.startTime ||
-        currentTime >= marker.startTime + marker.duration)
-    ) {
-      playbackStore.setState({
-        currentTime: marker.startTime + Math.min(0.45, marker.duration * 0.3),
-      });
     }
   }
 
@@ -337,42 +750,36 @@ class StudioRuntime {
   public renderAtTime(t: number): void {
     const { script } = projectStore.getState();
     const clampedTime = clamp(t, 0, script.duration);
-    const activePreview = computeActiveSceneState(script.markers, clampedTime);
-    const activeMarker = activePreview?.marker ?? script.markers[0];
-    const sceneReact = activeMarker?.content.audioReactivity;
-    const effectiveReactivity =
-      typeof sceneReact === "number" && Number.isFinite(sceneReact)
-        ? sceneReact
-        : script.audioReactivity;
-
-    const audio = this.audioManager.getEffectiveAudio(
-      clampedTime,
-      effectiveReactivity
+    const rawAudio = this.audioManager.getMixedAudioAtTime(
+      script.audioTracks,
+      clampedTime
     );
     const { isPlaying } = playbackStore.getState();
-    const activeState = this.stageEngine.app
-      ? this.stageEngine.renderFrame(
-          script,
-          clampedTime,
-          audio,
-          this.exporter.isExporting,
-          isPlaying
-        )
-      : null;
 
-    this.syncPlaybackStore(clampedTime, activeState, audio);
+    let activeState: ActiveSceneState | null = evaluateActiveScenesAtTime(
+      script.markers,
+      clampedTime
+    );
+
+    if (this.stageEngine.app) {
+      const res = this.stageEngine.renderFrame(
+        script,
+        clampedTime,
+        rawAudio,
+        this.exporter.isExporting,
+        isPlaying
+      );
+      activeState = res.activeState;
+    }
+
+    this.syncPlaybackStore(clampedTime, activeState);
   }
 
   private syncPlaybackStore(
     time: number,
-    activeState: ActiveSceneState | null,
-    audio: EffectiveAudioSample
+    activeState: ActiveSceneState | null
   ): void {
     const prev = playbackStore.getState();
-    const nextBass = Math.round(clamp(audio.bass, 0, 1) * 100);
-    const nextMid = Math.round(clamp(audio.mid, 0, 1) * 100);
-    const nextHigh = Math.round(clamp(audio.high, 0, 1) * 100);
-
     const nextIndex = activeState ? activeState.index : prev.activeSceneIndex;
     const nextLabel = activeState?.marker
       ? formatActiveSceneLabel(activeState.index, activeState.marker)
@@ -381,10 +788,7 @@ class StudioRuntime {
     if (
       prev.currentTime === time &&
       prev.activeSceneIndex === nextIndex &&
-      prev.activeSceneLabel === nextLabel &&
-      prev.bassPct === nextBass &&
-      prev.midPct === nextMid &&
-      prev.highPct === nextHigh
+      prev.activeSceneLabel === nextLabel
     ) {
       return;
     }
@@ -393,42 +797,7 @@ class StudioRuntime {
       currentTime: time,
       activeSceneIndex: nextIndex,
       activeSceneLabel: nextLabel,
-      bassPct: nextBass,
-      midPct: nextMid,
-      highPct: nextHigh,
     });
-  }
-
-  private getAudioDuration(): number {
-    const st = this.audioManager.state;
-    const elDur = st.element?.duration;
-    if (typeof elDur === "number" && Number.isFinite(elDur) && elDur > 0) {
-      return elDur;
-    }
-    return st.buffer?.duration ?? st.bank?.duration ?? 0;
-  }
-
-  private syncAudioElementToTime(t: number, ensurePlay = false): void {
-    const audioEl = this.audioManager.state.element;
-    if (!audioEl) return;
-    const audioDur = this.getAudioDuration();
-    const shouldLoop = Boolean(this.audioManager.state.isDemo || audioEl.loop);
-    if (audioDur > 0) {
-      if (shouldLoop) {
-        audioEl.currentTime = t % audioDur;
-      } else if (t >= audioDur) {
-        audioEl.currentTime = audioDur;
-        audioEl.pause();
-        return;
-      } else {
-        audioEl.currentTime = Math.max(0, t);
-      }
-    } else {
-      audioEl.currentTime = Math.max(0, t);
-    }
-    if (ensurePlay) {
-      audioEl.play().catch(() => {});
-    }
   }
 
   public play(): void {
@@ -441,7 +810,15 @@ class StudioRuntime {
     this.lastRafTimestamp = performance.now();
     playbackStore.setState({ isPlaying: true, currentTime: startTime });
 
-    this.syncAudioElementToTime(startTime, true);
+    void this.audioManager.syncClips(script.audioTracks, this.mediaManager).then(() => {
+      if (playbackStore.getState().isPlaying) {
+        this.audioManager.startPlayback(
+          projectStore.getState().script.audioTracks,
+          playbackStore.getState().currentTime
+        );
+      }
+    });
+    this.audioManager.startPlayback(script.audioTracks, startTime);
     this.rafId = window.requestAnimationFrame((now) => this.playbackStep(now));
   }
 
@@ -453,7 +830,7 @@ class StudioRuntime {
     if (playbackStore.getState().isPlaying) {
       playbackStore.setState({ isPlaying: false });
     }
-    this.audioManager.state.element?.pause();
+    this.audioManager.stopPlayback();
     this.mediaManager.pauseAllVideos();
   }
 
@@ -487,236 +864,52 @@ class StudioRuntime {
     playbackStore.setState({ isMuted: muted });
   }
 
-  private updateAudioStatus(
-    text: string,
-    hasAudio: boolean,
-    skipRender = false
-  ): void {
-    projectStore.setState({
-      audioStatus: { text, hasAudio },
-    });
-    this.audioManager.drawWaveform(this.waveformCanvas);
-    if (!skipRender && this.stageEngine.app) {
-      this.renderAtTime(playbackStore.getState().currentTime);
-    }
-  }
-
-  public loadDemoBeat(): void {
-    const { script } = projectStore.getState();
-    const state = this.audioManager.loadDemoBeat(script.duration);
-    const nextScript: ProjectScript = { ...script };
-    delete nextScript.audioAssetId;
-    delete nextScript.audioPath;
-    projectStore.setState({ script: nextScript });
-    const dur = state.bank?.duration ?? nextScript.duration;
-    this.updateAudioStatus(
-      `Active: ${state.fileName} (${dur.toFixed(1)}s)`,
-      true
-    );
-  }
-
-  private async loadStoredAudioTrack(
-    id: string,
-    url: string,
-    fileName: string,
-    displayName: string,
-    relativePath?: string,
-    skipRender = false
-  ): Promise<boolean> {
-    projectStore.setState({
-      audioStatus: {
-        text: `Loading ${fileName}...`,
-        hasAudio: projectStore.getState().audioStatus.hasAudio,
-      },
-    });
-    const ok = await this.audioManager.loadFromUrl(url, fileName);
-    if (!ok) return false;
-
-    const nextPath = relativePath
-      ? `/${relativePath.replace(/^\/+/, "")}`
-      : url;
-    projectStore.setState({
-      script: {
-        ...projectStore.getState().script,
-        audioAssetId: id,
-        audioPath: nextPath,
-      },
-    });
-    const dur =
-      this.audioManager.state.buffer?.duration ??
-      this.audioManager.state.bank?.duration ??
-      projectStore.getState().script.duration;
-    this.updateAudioStatus(
-      `Loaded: ${displayName} (${dur.toFixed(1)}s)`,
-      true,
-      skipRender
-    );
-    return true;
-  }
-
-  public async loadInitialAudio(skipRender = false): Promise<void> {
-    const bundledAudio = this.mediaManager.getBundledAudio();
-    if (bundledAudio.length > 0) {
-      const first = bundledAudio[0];
-      const ok = await this.loadStoredAudioTrack(
-        first.id,
-        first.url,
-        first.fileName,
-        first.name,
-        first.relativePath,
-        skipRender
-      );
-      if (ok) return;
-    }
-    await this.loadBundledPromoAudio(skipRender);
-  }
-
-  private async loadBundledPromoAudio(skipRender = false): Promise<void> {
-    const { script } = projectStore.getState();
-    projectStore.setState({
-      audioStatus: {
-        text: "Analyzing promo.wav...",
-        hasAudio: projectStore.getState().audioStatus.hasAudio,
-      },
-    });
-    const loaded = await this.audioManager.loadBundledPromoAudio(
-      script.duration
-    );
-    const state = this.audioManager.state;
-    const dur =
-      state.buffer?.duration ?? state.bank?.duration ?? script.duration;
-    this.updateAudioStatus(
-      loaded
-        ? `Loaded: ${state.fileName} (${dur.toFixed(1)}s)`
-        : `Active: ${state.fileName} (${dur.toFixed(1)}s)`,
-      true,
-      skipRender
-    );
-  }
-
-  public async loadContainerAudio(
-    id: string,
-    url: string,
-    fileName: string,
-    displayName: string,
-    relativePath?: string
-  ): Promise<void> {
-    const ok = await this.loadStoredAudioTrack(
-      id,
-      url,
-      fileName,
-      displayName,
-      relativePath,
-      false
-    );
-    if (!ok) {
-      projectStore.setState({
-        audioStatus: {
-          text: "Unable to decode audio track.",
-          hasAudio: projectStore.getState().audioStatus.hasAudio,
-        },
-      });
-    }
-  }
-
-  public async uploadAudioFile(file: File): Promise<void> {
-    const wasPlaying = playbackStore.getState().isPlaying;
-    if (wasPlaying) this.pause();
-    projectStore.setState({
-      audioStatus: {
-        text: `Loading ${file.name}...`,
-        hasAudio: projectStore.getState().audioStatus.hasAudio,
-      },
-    });
-    try {
-      const state = await this.audioManager.loadFromFile(file);
-      const audioAsset = await this.mediaManager.registerAudioFile(file);
-      const nextScript: ProjectScript = {
-        ...projectStore.getState().script,
-        audioAssetId: audioAsset.id,
-      };
-      if (audioAsset.relativePath) {
-        nextScript.audioPath = `/${audioAsset.relativePath.replace(/^\/+/, "")}`;
-      } else {
-        delete nextScript.audioPath;
-      }
-      projectStore.setState({ script: nextScript });
-      this.syncAssetsToStore();
-
-      const dur =
-        state.buffer?.duration ??
-        state.bank?.duration ??
-        (Number.isFinite(state.element?.duration)
-          ? state.element!.duration
-          : 0);
-      const savedLabel =
-        audioAsset.source === "container"
-          ? `Active: ${audioAsset.name}`
-          : `Active (session): ${file.name}`;
-      const durLabel = dur > 0 ? ` (${dur.toFixed(1)}s)` : "";
-      const fallbackNote = state.bank ? "" : " · audio-only";
-      this.updateAudioStatus(`${savedLabel}${durLabel}${fallbackNote}`, true);
-      if (wasPlaying) {
-        this.play();
-      }
-    } catch (err) {
-      console.error("Audio upload failed:", err);
-      projectStore.setState({
-        audioStatus: {
-          text: `Unable to load ${file.name}. Try MP3, WAV, or OGG.`,
-          hasAudio: projectStore.getState().audioStatus.hasAudio,
-        },
-      });
-    }
-  }
-
-  public clearAudio(): void {
-    this.audioManager.clear();
-    const nextScript: ProjectScript = { ...projectStore.getState().script };
-    delete nextScript.audioAssetId;
-    delete nextScript.audioPath;
-    projectStore.setState({ script: nextScript });
-    this.updateAudioStatus("Silent deterministic mode active", false);
-  }
-
-  public async ingestMediaFiles(files: FileList | File[] | null): Promise<void> {
-    if (!files || files.length === 0) return;
+  public async ingestMediaFiles(
+    files: FileList | File[] | null,
+    preferredCategory?: "images" | "backgrounds" | "videos" | "audio"
+  ): Promise<string[]> {
+    if (!files || files.length === 0) return [];
     const arr = Array.from(files);
     const { setMediaUploadStatus, setAssetFilter } = projectStore.getState();
 
     setMediaUploadStatus({
-      message: `Uploading ${arr.length} file${arr.length === 1 ? "" : "s"}...`,
+      message: `Subiendo ${arr.length} archivo${arr.length === 1 ? "" : "s"}...`,
       isError: false,
     });
 
-    const audioFiles = arr.filter(
-      (f) =>
-        f.type.startsWith("audio/") ||
-        /\.(mp3|wav|m4a|ogg|aac|flac)$/i.test(f.name)
+    const addedIds = await this.mediaManager.ingestFiles(
+      arr,
+      preferredCategory ?? projectStore.getState().activeAssetFilter
     );
-    const nonAudioFiles = arr.filter((f) => !audioFiles.includes(f));
-    const addedIds: string[] = [];
-
-    if (nonAudioFiles.length > 0) {
-      const ids = await this.mediaManager.ingestFiles(
-        nonAudioFiles,
-        projectStore.getState().activeAssetFilter
-      );
-      addedIds.push(...ids);
-    }
-
-    if (audioFiles.length > 0) {
-      await this.uploadAudioFile(audioFiles[0]);
-      if (audioFiles.length > 1) {
-        const extraIds = await this.mediaManager.ingestFiles(
-          audioFiles.slice(1),
-          "audio"
-        );
-        addedIds.push(...extraIds);
-      }
-    }
 
     if (addedIds.length > 0) {
+      for (const id of addedIds) {
+        const asset = this.mediaManager.get(id);
+        if (asset?.kind === "audio" && asset.file) {
+          this.audioManager.invalidateAsset(asset.id);
+          const buf = await asset.file.arrayBuffer();
+          const decoded = await this.audioManager.decodeFromArrayBuffer(
+            asset.id,
+            buf,
+            asset.fileName || asset.name,
+            asset.url
+          );
+          if (decoded && decoded.duration > 1) {
+            const natDur = Math.round(decoded.duration * 1000) / 1000;
+            const matchingClips = projectStore
+              .getState()
+              .script.audioTracks.filter((c) => c.assetId === asset.id);
+            for (const clip of matchingClips) {
+              this.updateAudioClip(clip.id, {
+                naturalDuration: natDur,
+                duration: Math.max(clip.duration, Math.min(natDur, 90)),
+              });
+            }
+          }
+          projectStore.getState().bumpAudioDecodeVersion();
+        }
+      }
+
       const currentFilter = projectStore.getState().activeAssetFilter;
       const anyVisibleInFilter = addedIds.some((id) => {
         const a = this.mediaManager.get(id);
@@ -741,21 +934,22 @@ class StudioRuntime {
         message: this.mediaManager.lastIngestErrors.join(" · "),
         isError: true,
       });
-      return;
+      return addedIds;
     }
 
-    const totalOk = addedIds.length + (audioFiles.length > 0 ? 1 : 0);
-    if (totalOk > 0) {
-      const msg = `Uploaded ${totalOk} file${totalOk === 1 ? "" : "s"} to library.`;
+    if (addedIds.length > 0) {
+      const msg = `${addedIds.length} archivo${addedIds.length === 1 ? "" : "s"} añadido${addedIds.length === 1 ? "" : "s"} a la galería.`;
       setMediaUploadStatus({ message: msg, isError: false });
       window.setTimeout(() => {
         if (projectStore.getState().mediaUploadStatus?.message === msg) {
           setMediaUploadStatus(null);
         }
-      }, 4000);
+      }, 3500);
     } else {
       setMediaUploadStatus(null);
     }
+
+    return addedIds;
   }
 
   public async startOfflineExport(): Promise<void> {
@@ -770,17 +964,16 @@ class StudioRuntime {
           exportProgress: {
             open: true,
             subtitle: useMp4
-              ? `Encoding ${width}×${height} MP4 via WebCodecs (${targetFps} FPS)...`
-              : `Encoding ${width}×${height} WebM Offline (${targetFps} FPS)...`,
+              ? `Codificando MP4 ${width}×${height} (${targetFps} FPS) con audio...`
+              : `Codificando WebM ${width}×${height} (${targetFps} FPS)...`,
             frameCounter: `Frame 0 / ${totalFrames}`,
             percent: 0,
-            detail:
-              "Deterministic frame-by-frame capture in progress. UI editing locked.",
+            detail: "Captura determinística fotograma a fotograma en curso.",
           },
         });
       },
       onProgress: (frame, totalFrames, pct) => {
-        projectStore.setState((s: ReturnType<typeof projectStore.getState>) => ({
+        projectStore.setState((s) => ({
           exportProgress: {
             ...s.exportProgress,
             frameCounter: `Frame ${frame} / ${totalFrames}`,
@@ -790,12 +983,12 @@ class StudioRuntime {
       },
       onError: (msg) => {
         projectStore.getState().setMediaUploadStatus({
-          message: `Export error: ${msg}`,
+          message: `Error al exportar: ${msg}`,
           isError: true,
         });
       },
       onFinish: () => {
-        projectStore.setState((s: ReturnType<typeof projectStore.getState>) => ({
+        projectStore.setState((s) => ({
           exportProgress: {
             ...s.exportProgress,
             open: false,
@@ -814,7 +1007,7 @@ class StudioRuntime {
     const { script } = projectStore.getState();
     void exportProjectBundleZip(script, this.mediaManager).catch(() => {
       projectStore.getState().setMediaUploadStatus({
-        message: "Unable to generate ZIP bundle.",
+        message: "No se pudo generar el ZIP portable.",
         isError: true,
       });
     });
@@ -837,29 +1030,11 @@ class StudioRuntime {
     if (nextT >= script.duration) {
       if (loopEnabled) {
         nextT = 0;
-        this.syncAudioElementToTime(0, true);
+        this.audioManager.startPlayback(script.audioTracks, 0);
       } else {
         this.renderAtTime(script.duration);
         this.pause();
         return;
-      }
-    } else {
-      const audioEl = this.audioManager.state.element;
-      if (audioEl && !audioEl.muted) {
-        const audioDur = this.getAudioDuration();
-        const shouldLoop = Boolean(
-          this.audioManager.state.isDemo || audioEl.loop
-        );
-        if (audioDur > 0 && (shouldLoop || nextT < audioDur - 0.05)) {
-          const targetT = shouldLoop ? nextT % audioDur : nextT;
-          const drift = Math.abs(audioEl.currentTime - targetT);
-          if (drift > 0.35 && drift < audioDur - 0.35) {
-            audioEl.currentTime = targetT;
-          }
-          if (audioEl.paused) {
-            audioEl.play().catch(() => {});
-          }
-        }
       }
     }
 

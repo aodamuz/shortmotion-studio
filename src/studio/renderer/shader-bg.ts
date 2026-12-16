@@ -19,6 +19,9 @@ export const WORLD_TO_INDEX: Record<BackgroundWorld, number> = {
   "plasma-waves": 10,
   "retro-sunset": 11,
   "glitch-grid": 12,
+  "cyber-prism": 13,
+  "audio-nebula": 14,
+  "minimal-grid": 15,
 };
 
 const VERT_SRC = `
@@ -135,7 +138,6 @@ void main() {
     col = mix(u_bgColor, mix(u_secondaryColor, u_accentColor, c1), caustic * (0.65 + mid * 0.45));
     col += mix(u_accentColor, vec3(1.0), 0.3) * pow(caustic, 3.0) * (0.35 + trans * 0.75 + high * 0.35);
   } else if (u_world < 5.5) {
-    // Cyber Matrix
     vec2 gp = p;
     float hor = abs(gp.y + 0.04);
     float z = 0.35 / (hor + 0.06);
@@ -147,7 +149,6 @@ void main() {
     col += mix(u_accentColor, u_secondaryColor, clamp(hor * 2.2, 0.0, 1.0)) * gridLine * (0.55 + bass * 0.65);
     col += u_accentColor * rain * (0.35 + high * 0.65);
   } else if (u_world < 6.5) {
-    // Solar Flare
     float rays = pow(0.5 + 0.5 * sin(a * 12.0 + u_time * 0.9 + fbm(p * 3.0 + u_time * 0.2) * 3.0), 3.0);
     float corona = exp(-abs(r - 0.22 - bass * 0.06) * 10.0);
     float core = exp(-r * (4.0 - bass * 1.2));
@@ -155,7 +156,6 @@ void main() {
     col += mix(u_accentColor, u_secondaryColor, r * 1.4) * corona * (0.65 + bass * 0.7);
     col += mix(u_accentColor, vec3(1.0, 0.95, 0.85), 0.55) * core * (0.55 + trans * 0.6);
   } else if (u_world < 7.5) {
-    // Starfield Warp
     float speed = u_time * (1.8 + bass * 1.2);
     float angleCell = floor((a + 3.14159) / 0.14);
     float streakPhase = fract(r * 2.6 - speed + hash(vec2(angleCell, 3.7)));
@@ -165,7 +165,6 @@ void main() {
     col += mix(vec3(1.0), u_secondaryColor, 0.35) * star * (0.65 + high * 0.65 + trans * 0.45);
     col += u_accentColor * exp(-r * 4.5) * (0.28 + bass * 0.55);
   } else if (u_world < 8.5) {
-    // Neon Equalizer
     float wave1 = sin(p.x * 11.0 + u_time * 4.2) * (0.06 + bass * 0.12);
     float wave2 = cos(p.x * 15.0 - u_time * 3.5) * (0.05 + mid * 0.10);
     float glow1 = exp(-abs(p.y - wave1) * (15.0 - bass * 5.0));
@@ -176,7 +175,6 @@ void main() {
     col += u_accentColor * glow1 * (0.55 + bass * 0.5);
     col += u_secondaryColor * glow2 * (0.48 + high * 0.45);
   } else if (u_world < 9.5) {
-    // Vortex Spiral
     float swirl = a * 5.0 + log(max(r, 0.02)) * 12.0 - u_time * (2.8 + bass * 1.4);
     float arm = pow(0.5 + 0.5 * sin(swirl), 3.0);
     float depth = smoothstep(0.02, 0.55, r);
@@ -186,7 +184,6 @@ void main() {
     col += u_secondaryColor * rings * (0.35 + high * 0.4);
     col += mix(u_accentColor, vec3(1.0), 0.4) * core * (0.65 + trans * 0.7);
   } else if (u_world < 10.5) {
-    // Plasma Waves
     float w1 = sin(p.x * 5.0 + u_time * 1.4);
     float w2 = sin(p.y * 6.0 - u_time * 1.1);
     float w3 = sin((p.x + p.y) * 4.5 + u_time * 1.7);
@@ -197,7 +194,6 @@ void main() {
     col = mix(u_bgColor, blendCol * (0.58 + mid * 0.42), 0.65);
     col += mix(blendCol, vec3(1.0), 0.25) * crest * (0.4 + bass * 0.55);
   } else if (u_world < 11.5) {
-    // Retro Sunset (Synthwave)
     float horizonY = -0.06;
     float dy = p.y - horizonY;
     if (dy >= 0.0) {
@@ -218,8 +214,7 @@ void main() {
       col = mix(u_bgColor, u_secondaryColor * 0.25, exp(-abs(dy) * 6.0));
       col += mix(u_accentColor, u_secondaryColor, clamp(abs(dy) * 2.5, 0.0, 1.0)) * line * (0.65 + bass * 0.5);
     }
-  } else {
-    // Glitch Grid
+  } else if (u_world < 12.5) {
     vec2 cell = floor(vec2(p.x * 8.0, p.y * 12.0));
     float tick = floor(u_time * (5.0 + bass * 4.0));
     float rnd = hash(cell + vec2(tick * 0.13, tick * 0.37));
@@ -231,6 +226,30 @@ void main() {
     col += mix(u_accentColor, u_secondaryColor, 0.5) * max(scan, vGrid) * (0.28 + mid * 0.35);
     float tear = step(0.94, hash(vec2(floor(v_uv.y * 28.0), tick))) * (0.3 + high * 0.6);
     col += u_accentColor * tear;
+  } else if (u_world < 13.5) {
+    // Cyber Prism
+    vec2 q = abs(p) - vec2(0.18 + bass * 0.05);
+    float diamond = abs(q.x) + abs(q.y);
+    float facet = 0.5 + 0.5 * sin(diamond * 22.0 - u_time * 3.4);
+    float rim = exp(-abs(diamond - 0.22) * 18.0);
+    col = mix(u_bgColor, mix(u_secondaryColor, u_accentColor, facet) * 0.55, facet * 0.65);
+    col += mix(u_accentColor, vec3(1.0), 0.3) * rim * (0.55 + trans * 0.75);
+  } else if (u_world < 14.5) {
+    // Audio Nebula
+    vec2 np = p * 2.5 + vec2(cos(u_time * 0.3), sin(u_time * 0.22));
+    float nA = fbm(np);
+    float nB = fbm(np * 1.9 - vec2(u_time * 0.35, -u_time * 0.2));
+    float glow = pow(clamp(nA * nB * 2.2, 0.0, 1.0), 1.4);
+    col = mix(u_bgColor, mix(u_secondaryColor, u_accentColor, nB), glow * (0.65 + mid * 0.55));
+    col += u_accentColor * exp(-r * 3.5) * (0.25 + bass * 0.65);
+  } else {
+    // Minimal Grid
+    vec2 gp = p * (6.0 + bass * 0.4) + vec2(u_time * 0.25, u_time * 0.15);
+    float gx = smoothstep(0.06, 0.01, abs(fract(gp.x) - 0.5));
+    float gy = smoothstep(0.06, 0.01, abs(fract(gp.y) - 0.5));
+    float line = max(gx, gy);
+    col = mix(u_bgColor, mix(u_secondaryColor, u_accentColor, v_uv.y), line * (0.28 + mid * 0.4));
+    col += u_accentColor * exp(-r * 4.8) * (0.15 + trans * 0.45);
   }
 
   float vig = smoothstep(0.24, 0.82, length(p * vec2(1.05, 0.76)));

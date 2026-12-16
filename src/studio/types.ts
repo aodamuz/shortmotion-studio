@@ -13,15 +13,14 @@ export type BackgroundWorld =
   | "vortex-spiral"
   | "plasma-waves"
   | "retro-sunset"
-  | "glitch-grid";
-
-export type SceneType =
-  | "kinetic-hook"
-  | "product-showcase"
-  | "portal-climax"
-  | "cta-closer";
+  | "glitch-grid"
+  | "cyber-prism"
+  | "audio-nebula"
+  | "minimal-grid";
 
 export type TransitionType =
+  | "auto-fade"
+  | "none"
   | "slam-cut"
   | "impact-zoom"
   | "portal-x1000"
@@ -36,6 +35,7 @@ export type TransitionType =
   | "glitch-cut";
 
 export type CameraRigType =
+  | "none"
   | "shake-impact"
   | "float-orbit"
   | "rush-zoom"
@@ -46,7 +46,9 @@ export type CameraRigType =
   | "pendulum"
   | "zoom-out-reveal"
   | "handheld"
-  | "snap-tilt";
+  | "snap-tilt"
+  | "breathing"
+  | "snap-zoom";
 
 export type SceneEffectOverlay =
   | "none"
@@ -61,23 +63,27 @@ export type SceneEffectOverlay =
   | "spotlight"
   | "prism-border"
   | "halftone-dots"
-  | "glitch-bars";
+  | "glitch-bars"
+  | "vhs-retro"
+  | "radial-blur"
+  | "neon-frame";
 
 export type ParticleStyle =
+  | "none"
   | "default"
   | "sparks"
   | "bokeh"
   | "snow"
-  | "none";
+  | "confetti"
+  | "embers"
+  | "matrix-rain";
 
-export type HighlightStyle =
-  | "pill"
-  | "underline"
-  | "solid"
-  | "plain";
+export type HighlightStyle = "pill" | "underline" | "solid" | "plain";
 
 export type SplitMode = "words" | "chars";
+
 export type KineticStyle =
+  | "none"
   | "slam"
   | "mask-reveal"
   | "elastic-pop"
@@ -88,7 +94,51 @@ export type KineticStyle =
   | "blur-in"
   | "wave-rise"
   | "type-slide";
-export type ExportMode = "mp4" | "webm";
+
+export type SceneLayerType =
+  | "background"
+  | "video"
+  | "image"
+  | "text"
+  | "procedural";
+
+export type BackgroundMode =
+  | "none"
+  | "solid"
+  | "gradient"
+  | "animated"
+  | "media";
+
+export type GradientType = "linear" | "radial";
+
+export type LayerAnimationPreset =
+  | "none"
+  | "fade-in"
+  | "pop"
+  | "slide-up"
+  | "slide-down"
+  | "slide-left"
+  | "slide-right"
+  | "zoom-in"
+  | "float"
+  | "pulse"
+  | "spin"
+  | "swing"
+  | "bounce"
+  | "glitch";
+
+export type ProceduralPreset =
+  | "none"
+  | "aero-core"
+  | "neon-orb"
+  | "cyber-rings"
+  | "equalizer-totem"
+  | "prism-crystal";
+
+export type MediaFitMode = "contain" | "cover";
+export type MediaFrameStyle = "none" | "border" | "card";
+export type AudioFrequencyBand = "all" | "bass" | "mid" | "high" | "transient";
+
 export type VideoAspectRatio = "9:16" | "16:9";
 export type AssetCategory =
   | "all"
@@ -99,8 +149,16 @@ export type AssetCategory =
   | "uploaded"
   | "procedural";
 export type AssetSource = "container" | "uploaded" | "procedural";
-export type PresetId = "apparel" | "demo";
-export type SidebarTab = "markers" | "media";
+export type SidebarTab = "scenes" | "media";
+export type InspectorFocus =
+  | "scene"
+  | "background"
+  | "video"
+  | "image"
+  | "text"
+  | "procedural"
+  | "effects"
+  | "audio-clip";
 
 export interface StageDimensions {
   aspectRatio: VideoAspectRatio;
@@ -131,38 +189,103 @@ export interface BundledAssetsManifest {
   items: BundledAssetEntry[];
 }
 
-export interface SceneContent {
-  headline: string;
-  highlightWords: string[];
-  highlightStyle?: HighlightStyle | string;
-  subline: string;
-  splitMode: SplitMode;
-  kineticStyle: KineticStyle | string;
-  bgColor: string;
-  accentColor: string;
+export interface BackgroundLayerConfig {
+  visible: boolean;
+  mode: BackgroundMode;
+  color: string;
   secondaryColor: string;
-  textColor: string;
-  bgWorld: BackgroundWorld;
-  bgSpeed?: number;
-  gridMode: string;
+  accentColor: string;
+  gradientType: GradientType;
+  gradientAngle: number;
+  world: BackgroundWorld;
+  speed: number;
   mediaId: string;
-  galleryMediaIds: string[];
-  bgMediaId?: string;
-  bgMediaOpacity?: number;
-  sceneEffect?: SceneEffectOverlay | string;
-  sceneEffectIntensity?: number;
-  particleStyle?: ParticleStyle | string;
-  particleDensity?: number;
-  audioReactivity?: number;
-  bgRotation?: number;
-  headlineRotation?: number;
-  sublineRotation?: number;
-  mediaRotation?: number;
-  headlineScale?: number;
-  mediaScale?: number;
-  headlineOffsetY?: number;
-  sublineOffsetY?: number;
-  mediaOffsetY?: number;
+  fitMode: MediaFitMode;
+  opacity: number;
+  rotation: number;
+  animation: LayerAnimationPreset;
+  animSpeed: number;
+  animIntensity: number;
+}
+
+export interface MediaLayerConfig {
+  visible: boolean;
+  mediaId: string;
+  naturalDuration?: number;
+  fitMode: MediaFitMode;
+  frameStyle: MediaFrameStyle;
+  frameColor: string;
+  x: number;
+  y: number;
+  scale: number;
+  rotation: number;
+  opacity: number;
+  animation: LayerAnimationPreset;
+  animSpeed: number;
+  animIntensity: number;
+}
+
+export interface TextLayerConfig {
+  visible: boolean;
+  headline: string;
+  subline: string;
+  highlightWords: string[];
+  highlightStyle: HighlightStyle;
+  splitMode: SplitMode;
+  kineticStyle: KineticStyle;
+  textColor: string;
+  accentColor: string;
+  x: number;
+  y: number;
+  scale: number;
+  rotation: number;
+  opacity: number;
+  sublineX: number;
+  sublineY: number;
+  sublineScale: number;
+  sublineRotation: number;
+  animation: LayerAnimationPreset;
+  animSpeed: number;
+  animIntensity: number;
+}
+
+export interface ProceduralLayerConfig {
+  visible: boolean;
+  preset: ProceduralPreset;
+  primaryColor: string;
+  secondaryColor: string;
+  x: number;
+  y: number;
+  scale: number;
+  rotation: number;
+  opacity: number;
+  animation: LayerAnimationPreset;
+  animSpeed: number;
+  animIntensity: number;
+}
+
+export interface SceneLayers {
+  background: BackgroundLayerConfig;
+  video: MediaLayerConfig;
+  image: MediaLayerConfig;
+  text: TextLayerConfig;
+  procedural: ProceduralLayerConfig;
+}
+
+export interface AudioReactionTargets {
+  scalePulse: boolean;
+  shake: boolean;
+  rotateSwing: boolean;
+  bounceY: boolean;
+  glowFlash: boolean;
+  bgAndParticles: boolean;
+}
+
+export interface AudioReactivityConfig {
+  enabled: boolean;
+  sensitivity: number;
+  band: AudioFrequencyBand;
+  targets: AudioReactionTargets;
 }
 
 export interface SceneMarker {
@@ -170,11 +293,33 @@ export interface SceneMarker {
   label: string;
   startTime: number;
   duration: number;
-  type: SceneType | string;
+  trackIndex: number;
   transition: TransitionType | string;
   camera: CameraRigType | string;
   markerColor: string;
-  content: SceneContent;
+  layerOrder: SceneLayerType[];
+  layers: SceneLayers;
+  sceneEffect: SceneEffectOverlay | string;
+  sceneEffectIntensity: number;
+  particleStyle: ParticleStyle | string;
+  particleDensity: number;
+  audioReaction: AudioReactivityConfig;
+}
+
+export interface AudioClip {
+  id: string;
+  label: string;
+  assetId: string;
+  assetPath?: string;
+  startTime: number;
+  duration: number;
+  naturalDuration?: number;
+  trackIndex: number;
+  volume: number;
+  fadeIn: number;
+  fadeOut: number;
+  muted?: boolean;
+  color?: string;
 }
 
 export interface ProjectPalette {
@@ -186,23 +331,16 @@ export interface ProjectPalette {
 }
 
 export interface ProjectScript {
+  version?: number;
   title: string;
   aspectRatio: VideoAspectRatio;
   duration: number;
   fps: 30 | 60;
   audioReactivity: number;
-  audioAssetId?: string;
-  audioPath?: string;
   assetPaths?: Record<string, string>;
   palette: ProjectPalette;
   markers: SceneMarker[];
-}
-
-export interface MediaManifestItem {
-  id: string;
-  name: string;
-  file: string;
-  category: "tee" | "short" | string;
+  audioTracks: AudioClip[];
 }
 
 export interface MediaAsset {
@@ -268,15 +406,15 @@ export interface DemoBeatPCM {
   duration: number;
 }
 
-export interface GuideAudioState {
+export interface DecodedAudioAsset {
+  assetId: string;
   fileName: string;
   url: string;
   buffer: AudioBuffer | null;
-  element: HTMLAudioElement | null;
   peaks: Float32Array | null;
   bassPeaks: Float32Array | null;
   bank: AudioEnvelopeBank | null;
-  muted: boolean;
+  duration: number;
   isDemo: boolean;
 }
 
@@ -347,36 +485,41 @@ export interface CameraShakeOffset {
   drot: number;
 }
 
+export interface ActiveSceneEntry {
+  index: number;
+  marker: SceneMarker;
+  dt: number;
+  progress: number;
+  overlapAlpha: number;
+}
+
 export interface ActiveSceneState {
   index: number;
   marker: SceneMarker;
   prevMarker: SceneMarker | null;
   dt: number;
   progress: number;
+  activeEntries: ActiveSceneEntry[];
 }
 
-export interface PortalMetrics {
-  u: number;
-  outgoingScale: number;
-  incomingScale: number;
-  maskRadius: number;
-  flashAlpha: number;
+export interface VideoPlaybackState {
+  mediaTime: number;
+  isLooping: boolean;
+  loopCount: number;
 }
 
-export interface CameraState {
-  x: number;
-  y: number;
-  scale: number;
-  rotation: number;
-  shakeAmp: number;
-  portalBlur: number;
-  flashAlpha: number;
+export interface SnapResult {
+  snappedTime: number;
+  snapLineTime: number | null;
+  didSnap: boolean;
 }
 
 export interface KineticUnit {
   node: PIXI.Container;
   pulseNode: PIXI.Container;
   isHighlighted: boolean;
+  baseX: number;
+  baseY: number;
 }
 
 export interface KineticHeadlineObj {
@@ -387,13 +530,6 @@ export interface KineticHeadlineObj {
 export interface SublineGroupObj {
   container: PIXI.Container;
   nodes: PIXI.Container[];
-}
-
-export interface CardSpec {
-  width: number;
-  height: number;
-  pad: number;
-  galleryIds: string[];
 }
 
 export interface SceneThemeCache {
@@ -410,24 +546,50 @@ export interface SceneThemeCache {
   worldIndex: number;
 }
 
+export interface DraggableLayerHandle {
+  layer: SceneLayerType | "subline";
+  container: PIXI.Container;
+  halfW: number;
+  halfH: number;
+}
+
 export interface SceneRenderInstance {
   marker: SceneMarker;
   theme: SceneThemeCache;
   container: PIXI.Container;
+  transitionWrap: PIXI.Container;
+  cameraWrap: PIXI.Container;
   portalMask: PIXI.Graphics;
-  mediaContainer: PIXI.Container;
-  mediaInner: PIXI.Container;
-  mediaSprite: PIXI.Sprite | null;
-  mediaCard: PIXI.Container | null;
-  mediaBadgeText: PIXI.Text | null;
-  cardSpec: CardSpec | null;
-  loadedGalleryIds: string[];
-  activeGalleryId: string;
-  lastBadgeText: string;
-  mediaBaseScale: number;
-  mediaHalo: PIXI.Graphics | null;
+  bgLayer: PIXI.Container;
+  bgSolidGraphics: PIXI.Graphics;
+  bgGradientSprite: PIXI.Sprite;
+  bgShaderSprite: PIXI.Sprite;
+  bgMediaSprite: PIXI.Sprite;
+  bgMediaScrim: PIXI.Graphics;
+  bgVectorGraphics: PIXI.Graphics;
+  bgAdditiveGraphics: PIXI.Graphics;
+  videoContainer: PIXI.Container;
+  videoInner: PIXI.Container;
+  videoSprite: PIXI.Sprite | null;
+  videoMask: PIXI.Graphics | null;
+  videoFrame: PIXI.Graphics | null;
+  imageContainer: PIXI.Container;
+  imageInner: PIXI.Container;
+  imageSprite: PIXI.Sprite | null;
+  imageMask: PIXI.Graphics | null;
+  imageFrame: PIXI.Graphics | null;
+  proceduralContainer: PIXI.Container;
+  proceduralInner: PIXI.Container;
+  proceduralCanvas: HTMLCanvasElement | null;
+  proceduralCtx: CanvasRenderingContext2D | null;
+  proceduralSprite: PIXI.Sprite | null;
+  textContainer: PIXI.Container;
   headlineObj: KineticHeadlineObj;
   sublineObj: SublineGroupObj;
+  particleGraphics: PIXI.Graphics;
+  effectOverlayGraphics: PIXI.Graphics;
+  flashOverlayGraphics: PIXI.Graphics;
+  dragHandles: DraggableLayerHandle[];
 }
 
 export interface ShaderRenderParams {

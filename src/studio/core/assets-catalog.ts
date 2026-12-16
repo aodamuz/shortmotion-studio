@@ -1,6 +1,5 @@
 import type {
   AssetCategory,
-  BundledAssetEntry,
   MediaAsset,
   ProjectScript,
 } from "@studio/types";
@@ -56,7 +55,12 @@ export function normalizeAssetCategory(
   if (clean === "videos" || clean === "video") {
     return "videos";
   }
-  if (clean === "audio" || clean === "audios" || clean === "music" || clean === "sfx") {
+  if (
+    clean === "audio" ||
+    clean === "audios" ||
+    clean === "music" ||
+    clean === "sfx"
+  ) {
     return "audio";
   }
   if (clean === "images" || clean === "image" || clean === "img") {
@@ -96,7 +100,10 @@ export function formatAssetDisplayName(fileName: string): string {
     .join(" ");
 }
 
-export function buildBundledAssetId(category: string, fileName: string): string {
+export function buildBundledAssetId(
+  category: string,
+  fileName: string
+): string {
   const lowerCat = category.toLowerCase();
   const trimmed = fileName.replace(/^\/+/, "");
   const withoutCat = trimmed.toLowerCase().startsWith(`${lowerCat}/`)
@@ -121,31 +128,6 @@ export function matchesAssetCategoryFilter(
   return category === filter;
 }
 
-export function groupBundledAssetsByCategory(
-  items: BundledAssetEntry[]
-): Record<"images" | "backgrounds" | "videos" | "audio", BundledAssetEntry[]> {
-  const grouped: Record<
-    "images" | "backgrounds" | "videos" | "audio",
-    BundledAssetEntry[]
-  > = {
-    images: [],
-    backgrounds: [],
-    videos: [],
-    audio: [],
-  };
-  for (const item of items) {
-    if (
-      item.category === "images" ||
-      item.category === "backgrounds" ||
-      item.category === "videos" ||
-      item.category === "audio"
-    ) {
-      grouped[item.category].push(item);
-    }
-  }
-  return grouped;
-}
-
 export function isEphemeralUrl(url: string | undefined | null): boolean {
   if (!url) return false;
   const trimmed = url.trim().toLowerCase();
@@ -153,10 +135,16 @@ export function isEphemeralUrl(url: string | undefined | null): boolean {
 }
 
 export function toInternalAssetPath(
-  asset: Pick<MediaAsset, "category" | "kind" | "fileName" | "name" | "url" | "relativePath">
+  asset: Pick<
+    MediaAsset,
+    "category" | "kind" | "fileName" | "name" | "url" | "relativePath"
+  >
 ): string {
   if (asset.url && !isEphemeralUrl(asset.url)) {
-    if (asset.url.startsWith("/api/media/") || asset.url.startsWith("/assets/")) {
+    if (
+      asset.url.startsWith("/api/media/") ||
+      asset.url.startsWith("/assets/")
+    ) {
       return asset.url;
     }
     if (asset.url.startsWith("public/assets/")) {
@@ -173,28 +161,24 @@ export function toInternalAssetPath(
   }
   if (asset.kind === "procedural") return "";
   const folder = normalizeAssetCategory(asset.category, asset.kind);
-  const safeName = sanitizeUploadFileName(asset.fileName || asset.name || "asset");
+  const safeName = sanitizeUploadFileName(
+    asset.fileName || asset.name || "asset"
+  );
   return `/api/media/${folder}/${safeName}`;
 }
 
 export function collectReferencedAssetIds(script: ProjectScript): string[] {
   const ids = new Set<string>();
-  if (script.audioAssetId && script.audioAssetId.trim()) {
-    ids.add(script.audioAssetId.trim());
+  for (const clip of script.audioTracks || []) {
+    if (clip.assetId && clip.assetId.trim() && clip.assetId !== "demo-beat") {
+      ids.add(clip.assetId.trim());
+    }
   }
   for (const marker of script.markers) {
-    const content = marker.content;
-    if (content.mediaId && content.mediaId.trim()) {
-      ids.add(content.mediaId.trim());
-    }
-    if (content.bgMediaId && content.bgMediaId.trim()) {
-      ids.add(content.bgMediaId.trim());
-    }
-    if (Array.isArray(content.galleryMediaIds)) {
-      for (const gid of content.galleryMediaIds) {
-        if (gid && gid.trim()) ids.add(gid.trim());
-      }
-    }
+    const { background, video, image } = marker.layers;
+    if (background.mediaId?.trim()) ids.add(background.mediaId.trim());
+    if (video.mediaId?.trim()) ids.add(video.mediaId.trim());
+    if (image.mediaId?.trim()) ids.add(image.mediaId.trim());
   }
   return Array.from(ids);
 }
@@ -203,7 +187,10 @@ export function sanitizeScriptForPortableJson(
   script: ProjectScript,
   assetsById?: ReadonlyMap<
     string,
-    Pick<MediaAsset, "id" | "category" | "kind" | "fileName" | "name" | "url" | "relativePath">
+    Pick<
+      MediaAsset,
+      "id" | "category" | "kind" | "fileName" | "name" | "url" | "relativePath"
+    >
   >
 ): ProjectScript {
   const referencedIds = collectReferencedAssetIds(script);
@@ -211,14 +198,18 @@ export function sanitizeScriptForPortableJson(
 
   if (script.assetPaths && typeof script.assetPaths === "object") {
     for (const [id, rawPath] of Object.entries(script.assetPaths)) {
-      if (typeof rawPath === "string" && rawPath.trim() && !isEphemeralUrl(rawPath)) {
+      if (
+        typeof rawPath === "string" &&
+        rawPath.trim() &&
+        !isEphemeralUrl(rawPath)
+      ) {
         assetPaths[id] = rawPath.startsWith("/") ? rawPath : `/${rawPath}`;
       }
     }
   }
 
   for (const id of referencedIds) {
-    if (id === "procedural-core") continue;
+    if (id === "procedural-core" || id === "demo-beat") continue;
     const asset = assetsById?.get(id);
     if (asset && asset.kind !== "procedural") {
       const internalPath = toInternalAssetPath(asset);
@@ -228,40 +219,46 @@ export function sanitizeScriptForPortableJson(
     }
   }
 
-  const audioAssetId =
-    typeof script.audioAssetId === "string" && script.audioAssetId.trim()
-      ? script.audioAssetId.trim()
-      : undefined;
-
-  let audioPath =
-    typeof script.audioPath === "string" &&
-    script.audioPath.trim() &&
-    !isEphemeralUrl(script.audioPath)
-      ? script.audioPath.trim()
-      : undefined;
-
-  if (audioAssetId && assetPaths[audioAssetId]) {
-    audioPath = assetPaths[audioAssetId];
-  }
+  const audioTracks = (script.audioTracks || []).map((clip) => {
+    const resolvedPath =
+      clip.assetId && assetPaths[clip.assetId]
+        ? assetPaths[clip.assetId]
+        : clip.assetPath && !isEphemeralUrl(clip.assetPath)
+          ? clip.assetPath
+          : undefined;
+    return {
+      ...clip,
+      ...(resolvedPath ? { assetPath: resolvedPath } : { assetPath: undefined }),
+    };
+  });
 
   return {
+    version: 2,
     title: script.title,
     aspectRatio: script.aspectRatio,
     duration: script.duration,
     fps: script.fps,
     audioReactivity: script.audioReactivity,
-    ...(audioAssetId ? { audioAssetId } : {}),
-    ...(audioPath ? { audioPath } : {}),
     ...(Object.keys(assetPaths).length > 0 ? { assetPaths } : {}),
     palette: { ...script.palette },
     markers: script.markers.map((m) => ({
       ...m,
-      content: {
-        ...m.content,
-        highlightWords: [...m.content.highlightWords],
-        galleryMediaIds: [...m.content.galleryMediaIds],
+      layerOrder: [...m.layerOrder],
+      layers: {
+        background: { ...m.layers.background },
+        video: { ...m.layers.video },
+        image: { ...m.layers.image },
+        text: {
+          ...m.layers.text,
+          highlightWords: [...m.layers.text.highlightWords],
+        },
+        procedural: { ...m.layers.procedural },
+      },
+      audioReaction: {
+        ...m.audioReaction,
+        targets: { ...m.audioReaction.targets },
       },
     })),
+    audioTracks,
   };
 }
-

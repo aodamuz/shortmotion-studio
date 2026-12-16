@@ -1,8 +1,0 @@
-minimumReleaseAgeExclude:
-  - '@astrojs/node@11.2.1'
-permissions:
-  pixi.js:
-    skills: true
-skills:
-  dirs:
-    - .agents/skills

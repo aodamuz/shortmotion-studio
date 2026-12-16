@@ -1,27 +1,32 @@
 import * as PIXI from "pixi.js";
-import gsap from "gsap";
 import {
   clamp,
-  computeActiveSceneState,
   computeRotatedCoverScale,
   getStageDimensions,
-  resolveGallerySlotIndex,
+  hexToInt,
 } from "@studio/core/math";
 import {
   createParticleSeedBank,
   evaluateCameraShakeAtTime,
 } from "@studio/core/particles";
+import {
+  applySceneAudioReaction,
+  evaluateActiveScenesAtTime,
+  resolveVideoPlaybackState,
+} from "@studio/core/timeline-math";
 import type { MediaManager } from "@studio/media/media-manager";
 import type {
   ActiveSceneState,
+  AudioFrameSample,
   BackgroundShaderEngine,
-  CameraState,
   EffectiveAudioSample,
   ParticleSeedBank,
   ProjectScript,
+  SceneLayerType,
   SceneMarker,
   SceneRenderInstance,
 } from "@studio/types";
+import { drawProceduralProductFrame } from "./procedural-product";
 import {
   applySceneInstanceLive,
   buildSceneInstance,
@@ -34,51 +39,37 @@ import {
   renderVectorBackground,
 } from "./scene-effects";
 import { createBackgroundShaderEngine } from "./shader-bg";
-import { buildMasterTimeline, registerGsapPlugins } from "./timeline-builder";
+import {
+  evaluateHeadlineKineticAtTime,
+  evaluateLayerAnimationState,
+  evaluateSceneCameraRig,
+  evaluateSceneTransitionState,
+} from "./timeline-builder";
 
 export { requiresEngineRebuild } from "./scene-builder";
-export { registerGsapPlugins };
+
+export interface StageHitTestResult {
+  markerId: string;
+  layer: SceneLayerType | "subline";
+  currentX: number;
+  currentY: number;
+}
 
 export class StageEngine {
   public app: PIXI.Application | null = null;
   public sceneInstances: SceneRenderInstance[] = [];
 
-  private bgLayerContainer: PIXI.Container | null = null;
-  private bgShaderEngine: BackgroundShaderEngine | null = null;
-  private bgShaderSprite: PIXI.Sprite | null = null;
-  private bgMediaSprite: PIXI.Sprite | null = null;
-  private bgMediaScrim: PIXI.Graphics | null = null;
-  private activeBgMediaId = "";
-  private bgGraphics: PIXI.Graphics | null = null;
-  private bgAdditiveGraphics: PIXI.Graphics | null = null;
-  private cameraContainer: PIXI.Container | null = null;
   private scenesLayer: PIXI.Container | null = null;
-  private particleGraphics: PIXI.Graphics | null = null;
-  private effectOverlayGraphics: PIXI.Graphics | null = null;
-  private portalOverlayGraphics: PIXI.Graphics | null = null;
+  private shaderPool: BackgroundShaderEngine[] = [];
   private sharedBlurFilter: PIXI.BlurFilter | null = null;
-  private hadPortalFlash = false;
   private particleBank: ParticleSeedBank = { ambient: [], bursts: [] };
-  private masterTimeline: gsap.core.Timeline = gsap.timeline({ paused: true });
   private stageWidth = 1080;
   private stageHeight = 1920;
   private onAsyncFrameReady: (() => void) | null = null;
   private readonly activeVideoIds = new Set<string>();
   private readonly pendingVideoSeekTargets = new Map<string, number>();
 
-  private readonly camState: CameraState = {
-    x: 540,
-    y: 960,
-    scale: 1,
-    rotation: 0,
-    shakeAmp: 0,
-    portalBlur: 0,
-    flashAlpha: 0,
-  };
-
-  constructor(private readonly mediaManager: MediaManager) {
-    registerGsapPlugins();
-  }
+  constructor(private readonly mediaManager: MediaManager) {}
 
   public setAsyncFrameReadyHandler(handler: (() => void) | null): void {
     this.onAsyncFrameReady = handler;
@@ -94,7 +85,7 @@ export class StageEngine {
     await this.app.init({
       width: 1080,
       height: 1920,
-      backgroundColor: 0x070910,
+      backgroundColor: 0x05070d,
       preserveDrawingBuffer: true,
       antialias: true,
       resolution: 1,
@@ -103,58 +94,9 @@ export class StageEngine {
     this.app.ticker.stop();
 
     this.attachToViewport(viewportEl);
-    const rootStage = this.app.stage;
-
-    this.bgLayerContainer = new PIXI.Container();
-    this.bgLayerContainer.pivot.set(540, 960);
-    this.bgLayerContainer.position.set(540, 960);
-    rootStage.addChild(this.bgLayerContainer);
-
-    this.bgShaderEngine = createBackgroundShaderEngine(360, 640);
-    this.bgShaderSprite = new PIXI.Sprite(this.bgShaderEngine.texture);
-    this.bgShaderSprite.anchor.set(0.5);
-    this.bgShaderSprite.position.set(540, 960);
-    this.bgShaderSprite.width = 1080;
-    this.bgShaderSprite.height = 1920;
-    this.bgLayerContainer.addChild(this.bgShaderSprite);
-
-    this.bgMediaSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
-    this.bgMediaSprite.anchor.set(0.5, 0);
-    this.bgMediaSprite.position.set(540, 0);
-    this.bgMediaSprite.visible = false;
-    this.bgLayerContainer.addChild(this.bgMediaSprite);
-
-    this.bgMediaScrim = new PIXI.Graphics();
-    this.bgMediaScrim
-      .rect(0, 0, 1080, 1920)
-      .fill({ color: 0x05070d, alpha: 0.36 });
-    this.bgMediaScrim.visible = false;
-    rootStage.addChild(this.bgMediaScrim);
-
-    this.bgGraphics = new PIXI.Graphics();
-    this.bgLayerContainer.addChild(this.bgGraphics);
-
-    this.bgAdditiveGraphics = new PIXI.Graphics();
-    this.bgAdditiveGraphics.blendMode = "add";
-    this.bgLayerContainer.addChild(this.bgAdditiveGraphics);
-
-    this.cameraContainer = new PIXI.Container();
-    this.cameraContainer.pivot.set(540, 960);
-    this.cameraContainer.position.set(540, 960);
-    rootStage.addChild(this.cameraContainer);
 
     this.scenesLayer = new PIXI.Container();
-    this.cameraContainer.addChild(this.scenesLayer);
-
-    this.particleGraphics = new PIXI.Graphics();
-    this.particleGraphics.blendMode = "add";
-    rootStage.addChild(this.particleGraphics);
-
-    this.effectOverlayGraphics = new PIXI.Graphics();
-    rootStage.addChild(this.effectOverlayGraphics);
-
-    this.portalOverlayGraphics = new PIXI.Graphics();
-    rootStage.addChild(this.portalOverlayGraphics);
+    this.app.stage.addChild(this.scenesLayer);
   }
 
   public attachToViewport(viewportEl: HTMLElement): void {
@@ -166,6 +108,19 @@ export class StageEngine {
 
   public get canvas(): HTMLCanvasElement | null {
     return this.app?.canvas ?? null;
+  }
+
+  public get dimensions(): { width: number; height: number } {
+    return { width: this.stageWidth, height: this.stageHeight };
+  }
+
+  private getPooledShaderEngine(slotIndex: number): BackgroundShaderEngine {
+    const shaderW = this.stageWidth > this.stageHeight ? 640 : 360;
+    const shaderH = this.stageWidth > this.stageHeight ? 360 : 640;
+    while (this.shaderPool.length <= slotIndex) {
+      this.shaderPool.push(createBackgroundShaderEngine(shaderW, shaderH));
+    }
+    return this.shaderPool[slotIndex];
   }
 
   private syncStageDimensions(script: ProjectScript): void {
@@ -181,32 +136,8 @@ export class StageEngine {
 
     const shaderW = dims.aspectRatio === "16:9" ? 640 : 360;
     const shaderH = dims.aspectRatio === "16:9" ? 360 : 640;
-    this.bgShaderEngine?.resize(shaderW, shaderH);
-
-    if (this.bgLayerContainer) {
-      this.bgLayerContainer.pivot.set(dims.cx, dims.cy);
-      this.bgLayerContainer.position.set(dims.cx, dims.cy);
-    }
-    if (this.bgShaderSprite) {
-      this.bgShaderSprite.position.set(dims.cx, dims.cy);
-      this.bgShaderSprite.scale.set(
-        Math.max(dims.width / shaderW, dims.height / shaderH)
-      );
-    }
-    if (this.bgMediaSprite) {
-      this.bgMediaSprite.anchor.set(0.5, 0);
-      this.bgMediaSprite.position.set(dims.cx, 0);
-      this.activeBgMediaId = "";
-    }
-    if (this.bgMediaScrim) {
-      this.bgMediaScrim.clear();
-      this.bgMediaScrim
-        .rect(0, 0, dims.width, dims.height)
-        .fill({ color: 0x05070d, alpha: 0.36 });
-    }
-    if (this.cameraContainer) {
-      this.cameraContainer.pivot.set(dims.cx, dims.cy);
-      this.cameraContainer.position.set(dims.cx, dims.cy);
+    for (const eng of this.shaderPool) {
+      eng.resize(shaderW, shaderH);
     }
   }
 
@@ -221,7 +152,7 @@ export class StageEngine {
     for (let i = 0; i < script.markers.length; i++) {
       const nextMarker = script.markers[i];
       const inst = this.sceneInstances[i];
-      if (inst.marker.content.accentColor !== nextMarker.content.accentColor) {
+      if (inst.marker.markerColor !== nextMarker.markerColor) {
         burstColorsChanged = true;
       }
       applySceneInstanceLive(inst, nextMarker, this.stageWidth, this.stageHeight);
@@ -247,11 +178,6 @@ export class StageEngine {
       child.destroy({ children: true });
     }
     this.sceneInstances = [];
-    this.activeBgMediaId = "";
-    if (this.bgMediaSprite) {
-      this.bgMediaSprite.texture = PIXI.Texture.EMPTY;
-      this.bgMediaSprite.visible = false;
-    }
 
     this.particleBank = createParticleSeedBank(
       script.markers,
@@ -260,8 +186,6 @@ export class StageEngine {
       this.stageWidth,
       this.stageHeight
     );
-
-    this.masterTimeline.kill();
 
     this.sceneInstances = script.markers.map((marker, idx) =>
       buildSceneInstance(
@@ -273,140 +197,603 @@ export class StageEngine {
         this.mediaManager
       )
     );
+  }
 
-    this.masterTimeline = buildMasterTimeline(
-      this.sceneInstances,
-      this.camState,
-      this.stageWidth,
-      this.stageHeight,
-      script.duration
-    );
+  public hitTestStageLayer(
+    stageX: number,
+    stageY: number,
+    preferredMarkerId?: string
+  ): StageHitTestResult | null {
+    const CX = this.stageWidth * 0.5;
+    const CY = this.stageHeight * 0.5;
+
+    // Inspect visible scenes top-most first (reverse scenesLayer draw order)
+    const visibleInstances: SceneRenderInstance[] = [];
+    if (this.scenesLayer) {
+      for (const inst of this.sceneInstances) {
+        if (inst.container.visible) visibleInstances.push(inst);
+      }
+      visibleInstances.sort((a, b) => {
+        if (preferredMarkerId) {
+          if (a.marker.id === preferredMarkerId && b.marker.id !== preferredMarkerId) return 1;
+          if (b.marker.id === preferredMarkerId && a.marker.id !== preferredMarkerId) return -1;
+        }
+        return (
+          this.scenesLayer!.getChildIndex(a.container) -
+          this.scenesLayer!.getChildIndex(b.container)
+        );
+      });
+    }
+
+    for (let s = visibleInstances.length - 1; s >= 0; s--) {
+      const inst = visibleInstances[s];
+      for (const handle of inst.dragHandles) {
+        const layerCfg = inst.marker.layers;
+        let lx = 0;
+        let ly = 0;
+        if (handle.layer === "text") {
+          lx = layerCfg.text.x;
+          ly = layerCfg.text.y;
+        } else if (handle.layer === "subline") {
+          lx = layerCfg.text.sublineX;
+          ly = layerCfg.text.sublineY;
+        } else if (handle.layer === "video") {
+          lx = layerCfg.video.x;
+          ly = layerCfg.video.y;
+        } else if (handle.layer === "image") {
+          lx = layerCfg.image.x;
+          ly = layerCfg.image.y;
+        } else if (handle.layer === "procedural") {
+          lx = layerCfg.procedural.x;
+          ly = layerCfg.procedural.y;
+        }
+
+        const cx = CX + lx;
+        const cy = CY + ly;
+        if (
+          Math.abs(stageX - cx) <= Math.max(85, handle.halfW) &&
+          Math.abs(stageY - cy) <= Math.max(60, handle.halfH)
+        ) {
+          return {
+            markerId: inst.marker.id,
+            layer: handle.layer,
+            currentX: lx,
+            currentY: ly,
+          };
+        }
+      }
+    }
+
+    return null;
   }
 
   public renderFrame(
     script: ProjectScript,
     t: number,
-    audio: EffectiveAudioSample,
+    rawAudio: AudioFrameSample,
     isExporting: boolean,
     isPlaying = false
-  ): ActiveSceneState | null {
+  ): { activeState: ActiveSceneState | null; topAudio: EffectiveAudioSample } {
     this.activeVideoIds.clear();
-    this.masterTimeline.seek(t, false);
 
-    for (const rec of this.sceneInstances) {
-      if (!rec.container.visible && rec.container.mask) {
-        rec.container.mask = null;
-        rec.portalMask.visible = false;
+    for (const inst of this.sceneInstances) {
+      inst.container.visible = false;
+      inst.container.alpha = 0;
+      inst.container.mask = null;
+      inst.portalMask.visible = false;
+    }
+
+    const activeState = evaluateActiveScenesAtTime(script.markers, t);
+    const activeEntries = activeState?.activeEntries ?? [];
+    const instanceById = new Map<string, SceneRenderInstance>();
+    for (const inst of this.sceneInstances) {
+      instanceById.set(inst.marker.id, inst);
+    }
+
+    let shaderSlot = 0;
+    let topAudio: EffectiveAudioSample = applySceneAudioReaction(
+      rawAudio,
+      activeState?.marker,
+      script.audioReactivity
+    );
+
+    // Draw bottom-to-top so top channels (lower trackIndex) naturally render on top
+    for (let i = 0; i < activeEntries.length; i++) {
+      const entry = activeEntries[i];
+      const inst = instanceById.get(entry.marker.id);
+      if (!inst) continue;
+
+      if (this.scenesLayer) {
+        // Keep scene container drawn in exact drawSorted order (portalMask right after)
+        this.scenesLayer.addChild(inst.container);
+        this.scenesLayer.addChild(inst.portalMask);
+      }
+
+      const sceneAudio = applySceneAudioReaction(
+        rawAudio,
+        entry.marker,
+        script.audioReactivity
+      );
+      if (i === activeEntries.length - 1) {
+        topAudio = sceneAudio;
+      }
+
+      this.renderSceneInstanceAtTime(
+        inst,
+        entry.marker,
+        entry.dt,
+        entry.overlapAlpha,
+        t,
+        sceneAudio,
+        isExporting,
+        isPlaying,
+        entry.index === 0,
+        () => this.getPooledShaderEngine(Math.min(3, shaderSlot++))
+      );
+    }
+
+    if (!isExporting) {
+      this.mediaManager.pauseAllVideos(this.activeVideoIds);
+    }
+
+    if (this.app?.renderer) {
+      this.app.renderer.render(this.app.stage);
+    }
+
+    // Recompute drag handles after visible positions settled
+    for (const entry of activeEntries) {
+      const inst = instanceById.get(entry.marker.id);
+      if (inst) {
+        // Keep approximate handle bounds refreshed
+        const b = inst.headlineObj.container.getLocalBounds();
+        for (const h of inst.dragHandles) {
+          if (h.layer === "text") {
+            h.halfW =
+              Math.max(180, (b.width || 420) * 0.55) *
+              (inst.marker.layers.text.scale || 1);
+            h.halfH =
+              Math.max(85, (b.height || 160) * 0.55) *
+              (inst.marker.layers.text.scale || 1);
+          }
+        }
       }
     }
 
-    const activeState = computeActiveSceneState(script.markers, t);
-    const activeIdx = activeState ? activeState.index : 0;
-    const activeInst = this.sceneInstances[activeIdx];
-    const marker = activeState ? activeState.marker : script.markers[0];
-    const cachedTheme = activeInst?.theme ?? buildSceneTheme(marker);
-    const theme: MarkerThemeColors = {
-      accentCol: cachedTheme.accentCol,
-      secCol: cachedTheme.secCol,
-      isLight: cachedTheme.isLight,
-    };
+    return { activeState, topAudio };
+  }
 
-    const bgSpeed = Number.isFinite(marker.content.bgSpeed)
-      ? clamp(Number(marker.content.bgSpeed), 0.2, 3.0)
-      : 1.0;
+  private renderSceneInstanceAtTime(
+    inst: SceneRenderInstance,
+    marker: SceneMarker,
+    dt: number,
+    overlapAlpha: number,
+    globalTime: number,
+    audio: EffectiveAudioSample,
+    isExporting: boolean,
+    isPlaying: boolean,
+    isFirstScene: boolean,
+    claimShaderEngine: () => BackgroundShaderEngine
+  ): void {
+    const CX = this.stageWidth * 0.5;
+    const CY = this.stageHeight * 0.5;
+    const targets = marker.audioReaction.targets;
 
-    if (this.bgShaderEngine) {
-      this.bgShaderEngine.render({
-        time: t * bgSpeed,
-        worldIndex: cachedTheme.worldIndex,
-        bgVec: cachedTheme.bgVec,
-        accentVec: cachedTheme.accentVec,
-        secVec: cachedTheme.secVec,
-        bgHex: cachedTheme.bgHex,
-        accentHex: cachedTheme.accentHex,
-        secHex: cachedTheme.secHex,
-        bass: audio.bass,
-        mid: audio.mid,
-        high: audio.high,
-        transient: audio.transient,
-        isLight: cachedTheme.isLight,
-      });
+    const audioBg: EffectiveAudioSample = targets.bgAndParticles
+      ? audio
+      : { ...audio, reactivity: 0, bass: 0, mid: 0, high: 0, rms: 0, transient: 0 };
+
+    // 1. Transition & Portal mask
+    const trans = evaluateSceneTransitionState(
+      marker.transition,
+      dt,
+      marker.duration,
+      overlapAlpha,
+      this.stageWidth,
+      this.stageHeight,
+      isFirstScene
+    );
+    inst.container.visible = trans.alpha > 0.005;
+    inst.container.alpha = trans.alpha;
+    inst.transitionWrap.position.set(CX + trans.dx, CY + trans.dy);
+    inst.transitionWrap.scale.set(trans.scale);
+    inst.transitionWrap.rotation = trans.rotation;
+
+    if (trans.maskKind === "circle" && trans.maskProgress < 0.98) {
+      const rad = Math.max(
+        24,
+        Math.hypot(CX, CY) * 1.25 * Math.pow(trans.maskProgress, 1.05)
+      );
+      inst.portalMask.clear();
+      inst.portalMask.circle(CX, CY, rad).fill({ color: 0xffffff, alpha: 1 });
+      inst.portalMask.visible = true;
+      inst.container.mask = inst.portalMask;
+    } else if (trans.maskKind === "diamond" && trans.maskProgress < 0.98) {
+      const s = Math.max(24, Math.hypot(CX, CY) * 1.45 * trans.maskProgress);
+      inst.portalMask.clear();
+      inst.portalMask
+        .poly([CX, CY - s, CX + s, CY, CX, CY + s, CX - s, CY])
+        .closePath()
+        .fill({ color: 0xffffff, alpha: 1 });
+      inst.portalMask.visible = true;
+      inst.container.mask = inst.portalMask;
+    } else {
+      inst.container.mask = null;
+      inst.portalMask.visible = false;
     }
 
-    if (this.bgLayerContainer) {
-      const bgDeg = marker.content.bgRotation ?? 0;
-      this.bgLayerContainer.rotation = (bgDeg * Math.PI) / 180;
-      const cover = computeRotatedCoverScale(
+    // 2. Camera rig + Audio reactivity (scalePulse, shake, rotateSwing, bounceY)
+    const cam = evaluateSceneCameraRig(marker.camera, dt, marker.duration);
+    const audioShakeAmp = targets.shake
+      ? audio.transient > 0.36
+        ? (audio.transient - 0.36) * 20
+        : 0
+      : 0;
+    const shake = evaluateCameraShakeAtTime(
+      globalTime,
+      cam.shakeAmp + audioShakeAmp
+    );
+    const beatZoom = targets.scalePulse ? 1 + audio.bass * 0.042 : 1;
+    const swingRot = targets.rotateSwing
+      ? Math.sin(globalTime * 4.2) * audio.mid * 0.032
+      : 0;
+    const bounceOffsetY = targets.bounceY ? -audio.bass * 22 : 0;
+
+    inst.cameraWrap.position.set(
+      CX + cam.dx + shake.dx,
+      CY + cam.dy + shake.dy + bounceOffsetY
+    );
+    inst.cameraWrap.scale.set(cam.scale * beatZoom);
+    inst.cameraWrap.rotation = cam.rotation + shake.drot + swingRot;
+
+    if (isExporting && trans.portalBlur > 0.35) {
+      if (!this.sharedBlurFilter) {
+        this.sharedBlurFilter = new PIXI.BlurFilter({
+          strength: trans.portalBlur,
+          quality: 2,
+        });
+      }
+      this.sharedBlurFilter.strength = trans.portalBlur;
+      inst.cameraWrap.filters = [this.sharedBlurFilter];
+    } else if (inst.cameraWrap.filters) {
+      inst.cameraWrap.filters = null;
+    }
+
+    // 3. Background layer (solid / gradient / animated shader / media)
+    const bg = marker.layers.background;
+    const bgAnim = evaluateLayerAnimationState(
+      bg.animation,
+      dt,
+      marker.duration,
+      bg.animSpeed,
+      bg.animIntensity
+    );
+    if (bg.visible && bg.mode !== "none") {
+      inst.bgLayer.visible = true;
+      inst.bgLayer.alpha = clamp(bg.opacity * bgAnim.alpha, 0, 1);
+      const bgDeg = bg.rotation || 0;
+      const baseCover = computeRotatedCoverScale(
         this.stageWidth,
         this.stageHeight,
         this.stageWidth,
         this.stageHeight,
         bgDeg
       );
-      this.bgLayerContainer.scale.set(cover);
+      inst.bgLayer.position.set(CX + bgAnim.dx, CY + bgAnim.dy);
+      inst.bgLayer.rotation = (bgDeg * Math.PI) / 180 + bgAnim.rotation;
+      inst.bgLayer.scale.set(
+        baseCover * bgAnim.scaleX,
+        baseCover * bgAnim.scaleY
+      );
+    } else {
+      inst.bgLayer.visible = false;
     }
 
-    this.syncBackgroundMedia(marker, t, isExporting, isPlaying);
+    if (bg.visible && bg.mode === "animated") {
+      const shaderEng = claimShaderEngine();
+      const speed = clamp(bg.speed || 1, 0.2, 3.0);
+      const theme = inst.theme ?? buildSceneTheme(marker);
+      shaderEng.render({
+        time: globalTime * speed,
+        worldIndex: theme.worldIndex,
+        bgVec: theme.bgVec,
+        accentVec: theme.accentVec,
+        secVec: theme.secVec,
+        bgHex: theme.bgHex,
+        accentHex: theme.accentHex,
+        secHex: theme.secHex,
+        bass: audioBg.bass,
+        mid: audioBg.mid,
+        high: audioBg.high,
+        transient: audioBg.transient,
+        isLight: theme.isLight,
+      });
+      inst.bgShaderSprite.texture = shaderEng.texture;
+      inst.bgShaderSprite.width = this.stageWidth;
+      inst.bgShaderSprite.height = this.stageHeight;
+      inst.bgShaderSprite.position.set(CX, CY);
+      inst.bgShaderSprite.visible = true;
 
-    if (this.bgGraphics && this.bgAdditiveGraphics) {
+      const vecTheme: MarkerThemeColors = {
+        accentCol: theme.accentCol,
+        secCol: theme.secCol,
+        isLight: theme.isLight,
+      };
       renderVectorBackground(
-        this.bgGraphics,
-        this.bgAdditiveGraphics,
-        t * bgSpeed,
+        inst.bgVectorGraphics,
+        inst.bgAdditiveGraphics,
+        globalTime * speed,
         marker,
-        audio,
-        theme,
+        audioBg,
+        vecTheme,
         this.stageWidth,
         this.stageHeight
       );
+    } else {
+      inst.bgShaderSprite.visible = false;
+      inst.bgVectorGraphics.clear();
+      inst.bgAdditiveGraphics.clear();
     }
 
-    this.syncMediaAnd25DAtTime(t, audio, isExporting, isPlaying);
-
-    if (!isExporting) {
-      this.mediaManager.pauseAllVideos(this.activeVideoIds);
+    if (bg.visible && bg.mode === "media" && bg.mediaId) {
+      const bgAsset = this.mediaManager.get(bg.mediaId);
+      if (bgAsset?.texture) {
+        if (bgAsset.kind === "video") {
+          this.syncVideoAssetFrame(
+            bgAsset,
+            dt,
+            marker.duration,
+            bgAsset.duration,
+            isPlaying,
+            isExporting
+          );
+        }
+        inst.bgMediaSprite.texture = bgAsset.texture;
+        const nW = Math.max(
+          1,
+          bgAsset.texture.source?.pixelWidth ||
+            bgAsset.texture.width ||
+            this.stageWidth
+        );
+        const nH = Math.max(
+          1,
+          bgAsset.texture.source?.pixelHeight ||
+            bgAsset.texture.height ||
+            this.stageHeight
+        );
+        const s =
+          bg.fitMode === "contain"
+            ? Math.min(this.stageWidth / nW, this.stageHeight / nH)
+            : Math.max(this.stageWidth / nW, this.stageHeight / nH);
+        inst.bgMediaSprite.scale.set(s);
+        inst.bgMediaSprite.position.set(CX, CY);
+        inst.bgMediaSprite.visible = true;
+        inst.bgMediaScrim.visible = true;
+        inst.bgMediaScrim.alpha = 0.28;
+      } else {
+        inst.bgMediaSprite.visible = false;
+        inst.bgMediaScrim.visible = false;
+      }
+    } else {
+      inst.bgMediaSprite.visible = false;
+      inst.bgMediaScrim.visible = false;
     }
 
-    if (this.particleGraphics) {
-      renderDeterministicParticles(
-        this.particleGraphics,
-        this.particleBank,
-        t,
-        activeState,
-        script.markers[0],
-        audio,
-        theme,
-        this.stageWidth,
-        this.stageHeight
+    // 4. Video layer (normal vs stretch-to-loop)
+    const vidCfg = marker.layers.video;
+    if (vidCfg.visible && vidCfg.mediaId && inst.videoSprite) {
+      const vidAsset = this.mediaManager.get(vidCfg.mediaId);
+      if (vidAsset?.texture) {
+        if (vidAsset.kind === "video") {
+          this.syncVideoAssetFrame(
+            vidAsset,
+            dt,
+            marker.duration,
+            vidCfg.naturalDuration ?? vidAsset.duration,
+            isPlaying,
+            isExporting
+          );
+        }
+        if (inst.videoSprite.texture !== vidAsset.texture) {
+          inst.videoSprite.texture = vidAsset.texture;
+        }
+      }
+      const vAnim = evaluateLayerAnimationState(
+        vidCfg.animation,
+        dt,
+        marker.duration,
+        vidCfg.animSpeed,
+        vidCfg.animIntensity
       );
-    }
-
-    if (this.effectOverlayGraphics) {
-      renderSceneEffectOverlay(
-        this.effectOverlayGraphics,
-        marker.content.sceneEffect || "none",
-        t,
-        audio,
-        cachedTheme.accentCol,
-        cachedTheme.secCol,
-        this.stageWidth,
-        this.stageHeight,
-        marker.content.sceneEffectIntensity ?? 1.0
+      const pulse = targets.scalePulse ? 1 + audio.bass * 0.032 : 1;
+      inst.videoContainer.visible = vAnim.alpha > 0.005;
+      inst.videoContainer.position.set(CX + vidCfg.x + vAnim.dx, CY + vidCfg.y + vAnim.dy);
+      inst.videoContainer.scale.set(
+        vidCfg.scale * vAnim.scaleX * pulse,
+        vidCfg.scale * vAnim.scaleY * pulse
       );
+      inst.videoContainer.rotation =
+        (vidCfg.rotation * Math.PI) / 180 + vAnim.rotation;
+      inst.videoContainer.alpha = clamp(vidCfg.opacity * vAnim.alpha, 0, 1);
+    } else {
+      inst.videoContainer.visible = false;
     }
 
-    this.applyCameraAndOverlays(t, audio, isExporting);
-
-    if (this.app?.renderer) {
-      this.app.renderer.render(this.app.stage);
+    // 5. Image layer
+    const imgCfg = marker.layers.image;
+    if (imgCfg.visible && imgCfg.mediaId && inst.imageSprite) {
+      const imgAsset = this.mediaManager.get(imgCfg.mediaId);
+      if (imgAsset?.texture && inst.imageSprite.texture !== imgAsset.texture) {
+        inst.imageSprite.texture = imgAsset.texture;
+      }
+      const iAnim = evaluateLayerAnimationState(
+        imgCfg.animation,
+        dt,
+        marker.duration,
+        imgCfg.animSpeed,
+        imgCfg.animIntensity
+      );
+      const pulse = targets.scalePulse ? 1 + audio.bass * 0.04 : 1;
+      inst.imageContainer.visible = iAnim.alpha > 0.005;
+      inst.imageContainer.position.set(CX + imgCfg.x + iAnim.dx, CY + imgCfg.y + iAnim.dy);
+      inst.imageContainer.scale.set(
+        imgCfg.scale * iAnim.scaleX * pulse,
+        imgCfg.scale * iAnim.scaleY * pulse
+      );
+      inst.imageContainer.rotation =
+        (imgCfg.rotation * Math.PI) / 180 + iAnim.rotation;
+      inst.imageContainer.alpha = clamp(imgCfg.opacity * iAnim.alpha, 0, 1);
+    } else {
+      inst.imageContainer.visible = false;
     }
 
-    return activeState;
+    // 6. Procedural 3D graphics layer (real-time redraw + animations)
+    const procCfg = marker.layers.procedural;
+    if (
+      procCfg.visible &&
+      procCfg.preset !== "none" &&
+      inst.proceduralCtx &&
+      inst.proceduralSprite
+    ) {
+      drawProceduralProductFrame(
+        inst.proceduralCtx,
+        760,
+        760,
+        globalTime,
+        procCfg.primaryColor,
+        procCfg.secondaryColor,
+        procCfg.preset,
+        audio
+      );
+      inst.proceduralSprite.texture.source.update();
+      const pAnim = evaluateLayerAnimationState(
+        procCfg.animation,
+        dt,
+        marker.duration,
+        procCfg.animSpeed,
+        procCfg.animIntensity
+      );
+      const pulse = targets.scalePulse ? 1 + audio.bass * 0.065 : 1;
+      inst.proceduralContainer.visible = pAnim.alpha > 0.005;
+      inst.proceduralContainer.position.set(
+        CX + procCfg.x + pAnim.dx,
+        CY + procCfg.y + pAnim.dy
+      );
+      inst.proceduralContainer.scale.set(
+        procCfg.scale * pAnim.scaleX * pulse,
+        procCfg.scale * pAnim.scaleY * pulse
+      );
+      inst.proceduralContainer.rotation =
+        (procCfg.rotation * Math.PI) / 180 + pAnim.rotation;
+      inst.proceduralContainer.alpha = clamp(procCfg.opacity * pAnim.alpha, 0, 1);
+    } else {
+      inst.proceduralContainer.visible = false;
+    }
+
+    // 7. Text layer (headline + subline freely positioned + kinetic + layer animation)
+    const txtCfg = marker.layers.text;
+    if (txtCfg.visible) {
+      const tAnim = evaluateLayerAnimationState(
+        txtCfg.animation,
+        dt,
+        marker.duration,
+        txtCfg.animSpeed,
+        txtCfg.animIntensity
+      );
+      inst.textContainer.visible = tAnim.alpha > 0.005;
+      inst.textContainer.alpha = clamp(txtCfg.opacity * tAnim.alpha, 0, 1);
+
+      evaluateHeadlineKineticAtTime(
+        marker,
+        inst.headlineObj,
+        inst.sublineObj,
+        dt
+      );
+      const textPulse = targets.scalePulse ? 1 + audio.bass * 0.045 : 1;
+      for (const unit of inst.headlineObj.units) {
+        if (unit.isHighlighted) {
+          unit.pulseNode.scale.set(1.08 * textPulse);
+        }
+      }
+
+      inst.headlineObj.container.position.set(
+        CX + txtCfg.x + tAnim.dx,
+        CY + txtCfg.y + tAnim.dy
+      );
+      inst.headlineObj.container.scale.set(
+        txtCfg.scale * tAnim.scaleX,
+        txtCfg.scale * tAnim.scaleY
+      );
+      inst.headlineObj.container.rotation =
+        (txtCfg.rotation * Math.PI) / 180 + tAnim.rotation;
+
+      inst.sublineObj.container.position.set(
+        CX + txtCfg.sublineX + tAnim.dx,
+        CY + txtCfg.sublineY + tAnim.dy
+      );
+      inst.sublineObj.container.scale.set(
+        txtCfg.sublineScale * tAnim.scaleX,
+        txtCfg.sublineScale * tAnim.scaleY
+      );
+      inst.sublineObj.container.rotation =
+        (txtCfg.sublineRotation * Math.PI) / 180 + tAnim.rotation;
+    } else {
+      inst.textContainer.visible = false;
+    }
+
+    // 8. Per-scene Particles & Effects overlays
+    const theme = inst.theme ?? buildSceneTheme(marker);
+    const vecTheme: MarkerThemeColors = {
+      accentCol: theme.accentCol,
+      secCol: theme.secCol,
+      isLight: theme.isLight,
+    };
+
+    renderDeterministicParticles(
+      inst.particleGraphics,
+      this.particleBank,
+      globalTime,
+      marker,
+      audioBg,
+      vecTheme,
+      this.stageWidth,
+      this.stageHeight
+    );
+
+    renderSceneEffectOverlay(
+      inst.effectOverlayGraphics,
+      marker.sceneEffect || "none",
+      globalTime,
+      audio,
+      theme.accentCol,
+      theme.secCol,
+      this.stageWidth,
+      this.stageHeight,
+      marker.sceneEffectIntensity ?? 1.0
+    );
+
+    // 9. Audio glow flash + transition flash overlay
+    const audioFlash = targets.glowFlash
+      ? audio.transient > 0.68
+        ? (audio.transient - 0.68) * 0.22
+        : 0
+      : 0;
+    const totalFlash = clamp(trans.flashAlpha + audioFlash, 0, 0.45);
+    inst.flashOverlayGraphics.clear();
+    if (totalFlash > 0.01) {
+      const flashCol = audioFlash > trans.flashAlpha
+        ? hexToInt(marker.markerColor || "#FFFFFF")
+        : 0xffffff;
+      inst.flashOverlayGraphics
+        .rect(0, 0, this.stageWidth, this.stageHeight)
+        .fill({ color: flashCol, alpha: totalFlash });
+    }
   }
 
-  private syncVideoElementForFrame(
+  private syncVideoAssetFrame(
     asset: NonNullable<ReturnType<MediaManager["get"]>>,
     dtInScene: number,
+    sceneDuration: number,
+    declaredNaturalDuration: number | undefined,
     isPlaying: boolean,
     isExporting: boolean
   ): void {
@@ -420,8 +807,17 @@ export class StageEngine {
     this.activeVideoIds.add(asset.id);
     const vid = asset.element;
     vid.muted = true;
-    vid.loop = true;
     vid.playsInline = true;
+
+    const rawDur =
+      Number.isFinite(vid.duration) && vid.duration > 0
+        ? vid.duration
+        : declaredNaturalDuration || asset.duration || 5;
+    const natDur = Math.max(0.1, rawDur);
+
+    const pbState = resolveVideoPlaybackState(dtInScene, sceneDuration, natDur);
+    // Only loop the underlying <video> element when scene duration exceeds video length
+    vid.loop = pbState.isLooping;
 
     if (isExporting) {
       if (!vid.paused) vid.pause();
@@ -433,24 +829,21 @@ export class StageEngine {
 
     if (vid.readyState < 2) return;
 
-    const rawDur =
-      Number.isFinite(vid.duration) && vid.duration > 0
-        ? vid.duration
-        : asset.duration || 5;
-    const vDur = Math.max(0.1, rawDur);
-    const localT = ((dtInScene % vDur) + vDur) % vDur;
+    const localT = pbState.mediaTime;
+    const atClampedTail =
+      !pbState.isLooping && dtInScene >= Math.max(0, natDur - 0.04);
 
-    if (isPlaying) {
+    if (isPlaying && !atClampedTail) {
       this.pendingVideoSeekTargets.delete(asset.id);
       if (vid.paused) {
         const diff = Math.abs(vid.currentTime - localT);
-        if (diff > 0.12 && diff < Math.max(0.2, vDur - 0.12)) {
+        if (diff > 0.12 && diff < Math.max(0.2, natDur - 0.12)) {
           vid.currentTime = localT;
         }
         vid.play().catch(() => {});
       } else {
         const diff = Math.abs(vid.currentTime - localT);
-        if (diff > 0.45 && diff < Math.max(0.5, vDur - 0.45)) {
+        if (diff > 0.45 && diff < Math.max(0.5, natDur - 0.45)) {
           vid.currentTime = localT;
         }
       }
@@ -463,7 +856,7 @@ export class StageEngine {
     if (!vid.paused) {
       vid.pause();
     }
-    const clampedTarget = Math.min(localT, Math.max(0, vDur - 0.02));
+    const clampedTarget = Math.min(localT, Math.max(0, natDur - 0.02));
     const diff = Math.abs(vid.currentTime - clampedTarget);
     if (diff > 0.04) {
       const pending = this.pendingVideoSeekTargets.get(asset.id);
@@ -487,221 +880,13 @@ export class StageEngine {
     }
   }
 
-  private syncBackgroundMedia(
-    marker: SceneMarker,
-    t: number,
-    isExporting: boolean,
-    isPlaying: boolean
-  ): void {
-    if (!this.bgMediaSprite || !this.bgMediaScrim) return;
-    const bgId = marker.content.bgMediaId || "";
-    const asset = bgId ? this.mediaManager.get(bgId) : undefined;
-    if (!asset?.texture) {
-      this.bgMediaSprite.visible = false;
-      this.bgMediaScrim.visible = false;
-      this.activeBgMediaId = "";
-      return;
-    }
-
-    const dt = Math.max(0, t - marker.startTime);
-    this.syncVideoElementForFrame(asset, dt, isPlaying, isExporting);
-
-    if (
-      this.activeBgMediaId !== bgId ||
-      this.bgMediaSprite.texture !== asset.texture
-    ) {
-      this.activeBgMediaId = bgId;
-      this.bgMediaSprite.texture = asset.texture;
-    }
-
-    const nW = Math.max(
-      1,
-      asset.texture.source?.pixelWidth || asset.texture.width || this.stageWidth
-    );
-    const nH = Math.max(
-      1,
-      asset.texture.source?.pixelHeight || asset.texture.height || this.stageHeight
-    );
-    const coverScale = Math.max(this.stageWidth / nW, this.stageHeight / nH);
-    this.bgMediaSprite.anchor.set(0.5, 0);
-    this.bgMediaSprite.position.set(this.stageWidth * 0.5, 0);
-    this.bgMediaSprite.rotation = 0;
-    this.bgMediaSprite.scale.set(coverScale);
-
-    const opacity =
-      typeof marker.content.bgMediaOpacity === "number"
-        ? clamp(marker.content.bgMediaOpacity, 0, 1)
-        : 0.75;
-    this.bgMediaSprite.alpha = opacity;
-    this.bgMediaSprite.visible = opacity > 0.01;
-    this.bgMediaScrim.visible = opacity > 0.01;
-    this.bgMediaScrim.alpha = Math.min(0.65, opacity * 0.55);
-  }
-
-  public syncMediaAnd25DAtTime(
-    t: number,
-    audio: EffectiveAudioSample,
-    isExporting = false,
-    isPlaying = false
-  ): void {
-    for (const rec of this.sceneInstances) {
-      if (!rec.container.visible) continue;
-
-      const textPulse = 1 + audio.bass * 0.045;
-      for (const unit of rec.headlineObj.units) {
-        if (unit.isHighlighted) {
-          unit.pulseNode.scale.set(1.08 * textPulse);
-        }
-      }
-
-      rec.headlineObj.container.rotation =
-        ((rec.marker.content.headlineRotation ?? 0) * Math.PI) / 180;
-      rec.sublineObj.container.rotation =
-        ((rec.marker.content.sublineRotation ?? 0) * Math.PI) / 180;
-      rec.mediaContainer.rotation =
-        ((rec.marker.content.mediaRotation ?? 0) * Math.PI) / 180;
-
-      if (!rec.mediaSprite) continue;
-
-      const dt = Math.max(0, t - rec.marker.startTime);
-      const floatY = Math.sin(t * 2.2) * 16 - audio.bass * 14;
-      let tiltRot =
-        Math.sin(t * 1.4) * 0.036 + audio.mid * 0.022 * Math.sin(t * 5.5);
-
-      if (rec.mediaCard && rec.cardSpec) {
-        const loadedGallery = rec.loadedGalleryIds;
-        let popScale = 1;
-        if (loadedGallery.length > 0) {
-          const slotIdx = resolveGallerySlotIndex(
-            loadedGallery.length,
-            rec.marker.duration,
-            dt
-          );
-          const slotDur = Math.max(
-            1.15,
-            Math.max(0.2, rec.marker.duration) / loadedGallery.length
-          );
-          const slotLocal = dt - slotIdx * slotDur;
-          const targetId = loadedGallery[slotIdx];
-          const targetAsset = this.mediaManager.get(targetId);
-
-          if (targetAsset?.texture && rec.activeGalleryId !== targetId) {
-            rec.activeGalleryId = targetId;
-            rec.mediaSprite.texture = targetAsset.texture;
-            const iW = rec.cardSpec.width - 20;
-            const iH = rec.cardSpec.height - 20;
-            const nW = targetAsset.texture.width || 600;
-            const nH = targetAsset.texture.height || 800;
-            rec.mediaBaseScale = Math.max(iW / nW, iH / nH);
-            rec.mediaSprite.scale.set(rec.mediaBaseScale);
-          }
-
-          if (rec.mediaBadgeText && targetAsset) {
-            const suffix =
-              loadedGallery.length > 1
-                ? `  ·  ${slotIdx + 1}/${loadedGallery.length}`
-                : "";
-            const nextBadge = `${targetAsset.name.toUpperCase()}${suffix}`;
-            if (rec.lastBadgeText !== nextBadge) {
-              rec.lastBadgeText = nextBadge;
-              rec.mediaBadgeText.text = nextBadge;
-            }
-          }
-
-          if (loadedGallery.length > 1 && slotLocal < 0.28) {
-            const p = slotLocal / 0.28;
-            popScale = 0.88 + 0.12 * (1 - (1 - p) ** 3);
-            tiltRot += (slotIdx % 2 === 0 ? -1 : 1) * (1 - p) * 0.06;
-          }
-        }
-        rec.mediaCard.y = floatY;
-        rec.mediaCard.rotation = tiltRot;
-        rec.mediaCard.scale.set(popScale * (1 + audio.bass * 0.042));
-      } else {
-        rec.mediaSprite.y = floatY;
-        rec.mediaSprite.rotation = tiltRot;
-        if (rec.mediaBaseScale) {
-          rec.mediaSprite.scale.set(
-            rec.mediaBaseScale * (1 + audio.bass * 0.06)
-          );
-        }
-      }
-
-      if (rec.mediaHalo) {
-        rec.mediaHalo.rotation = t * (0.65 + audio.mid * 0.55);
-        rec.mediaHalo.scale.set(
-          1 + 0.04 * Math.sin(t * 3.1) + audio.bass * 0.11
-        );
-      }
-
-      const activeAsset = this.mediaManager.get(
-        rec.activeGalleryId || rec.marker.content.mediaId
-      );
-      if (activeAsset?.kind === "video") {
-        this.syncVideoElementForFrame(activeAsset, dt, isPlaying, isExporting);
-      }
-    }
-  }
-
-  private applyCameraAndOverlays(
-    t: number,
-    audio: EffectiveAudioSample,
-    isExporting: boolean
-  ): void {
-    if (!this.cameraContainer || !this.scenesLayer) return;
-
-    const audioShake =
-      audio.transient > 0.42 ? (audio.transient - 0.42) * 18 : 0;
-    const shake = evaluateCameraShakeAtTime(
-      t,
-      this.camState.shakeAmp + audioShake
-    );
-    const beatZoom = 1 + audio.bass * 0.032;
-    this.cameraContainer.position.set(
-      this.camState.x + shake.dx,
-      this.camState.y + shake.dy
-    );
-    this.cameraContainer.scale.set(this.camState.scale * beatZoom);
-    this.cameraContainer.rotation = this.camState.rotation + shake.drot;
-
-    if (isExporting && this.camState.portalBlur > 0.35) {
-      if (!this.sharedBlurFilter) {
-        this.sharedBlurFilter = new PIXI.BlurFilter({
-          strength: this.camState.portalBlur,
-          quality: 2,
-        });
-      }
-      this.sharedBlurFilter.strength = this.camState.portalBlur;
-      this.scenesLayer.filters = [this.sharedBlurFilter];
-    } else if (this.scenesLayer.filters) {
-      this.scenesLayer.filters = null;
-    }
-
-    if (this.portalOverlayGraphics) {
-      const totalFlash = Math.min(
-        0.42,
-        this.camState.flashAlpha +
-          (audio.transient > 0.72 ? (audio.transient - 0.72) * 0.16 : 0)
-      );
-      if (totalFlash > 0.01) {
-        this.portalOverlayGraphics.clear();
-        this.portalOverlayGraphics
-          .rect(0, 0, this.stageWidth, this.stageHeight)
-          .fill({ color: 0xffffff, alpha: totalFlash });
-        this.hadPortalFlash = true;
-      } else if (this.hadPortalFlash) {
-        this.portalOverlayGraphics.clear();
-        this.hadPortalFlash = false;
-      }
-    }
-  }
-
   public dispose(): void {
-    this.masterTimeline.kill();
     this.pendingVideoSeekTargets.clear();
     this.activeVideoIds.clear();
-    this.bgShaderEngine?.dispose();
-    this.bgShaderEngine = null;
+    for (const eng of this.shaderPool) {
+      eng.dispose();
+    }
+    this.shaderPool = [];
     if (this.app) {
       this.app.destroy(true, { children: true });
       this.app = null;

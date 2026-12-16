@@ -65,27 +65,25 @@ export default function JsonEditorModal() {
             id="modal-json-title"
             className="font-display font-bold text-base text-white"
           >
-            PROJECT_SCRIPT JSON
+            Proyecto Completo en JSON
           </h2>
           <button
             type="button"
-            aria-label="Close JSON modal"
+            aria-label="Cerrar modal JSON"
             onClick={() => setOpen(false)}
             className="text-slate-400 hover:text-white text-sm px-2 py-1 cursor-pointer"
           >
-            Close
+            Cerrar
           </button>
         </div>
 
         <div className="p-4 flex-1 min-h-0 flex flex-col gap-2">
           <p className="text-xs text-slate-400">
-            Edit, copy, or paste the full deterministic{" "}
-            <code className="font-mono text-slate-200">PROJECT_SCRIPT</code>{" "}
-            schema below.
+            Todas las escenas, capas, posiciones, animaciones y pistas de audio se guardan y restauran aquí en JSON.
           </p>
           <textarea
             ref={textareaRef}
-            aria-label="Project script JSON"
+            aria-label="JSON del proyecto"
             spellCheck={false}
             value={jsonText}
             onChange={(e) => setJsonText(e.target.value)}
@@ -102,7 +100,7 @@ export default function JsonEditorModal() {
             onClick={handleCopy}
             className="px-3.5 py-1.5 rounded-md bg-studio-surface hover:bg-studio-elevated border border-white/10 text-xs font-medium text-slate-200 cursor-pointer"
           >
-            {copied ? "Copied" : "Copy JSON"}
+            {copied ? "Copiado" : "Copiar JSON"}
           </button>
           <div className="flex items-center gap-2">
             <button
@@ -110,14 +108,14 @@ export default function JsonEditorModal() {
               onClick={() => setOpen(false)}
               className="px-3.5 py-1.5 rounded-md text-xs font-medium text-slate-400 hover:text-white cursor-pointer"
             >
-              Cancel
+              Cancelar
             </button>
             <button
               type="button"
               onClick={handleApply}
               className="px-4 py-1.5 rounded-md bg-studio-accent hover:bg-studio-accentHover text-xs font-semibold text-white cursor-pointer"
             >
-              Apply Script
+              Aplicar JSON
             </button>
           </div>
         </div>

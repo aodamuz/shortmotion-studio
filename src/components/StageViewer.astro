@@ -1,11 +1,11 @@
 ---
-import StageHeaderBar from "@components/studio/stage/StageHeaderBar.tsx";
+import StageTopBar from "@components/studio/stage/StageTopBar.tsx";
 import StageViewport from "@components/studio/stage/StageViewport.tsx";
 import TransportBar from "@components/studio/stage/TransportBar.tsx";
 ---
 
-<section class="flex-1 min-w-0 min-h-0 bg-studio-stage flex flex-col items-center justify-between p-3 relative">
-  <StageHeaderBar client:load />
+<section class="flex-1 min-w-0 min-h-0 bg-studio-stage flex flex-col items-center justify-between px-3 pt-2 pb-2.5 relative">
+  <StageTopBar client:load />
   <StageViewport client:load />
   <TransportBar client:load />
 </section>

@@ -4,13 +4,9 @@ import TimelineTracks from "@components/studio/timeline/TimelineTracks.tsx";
 ---
 
 <footer class="h-timeline shrink-0 border-t border-white/10 bg-studio-dock flex flex-col select-none">
-  <div class="h-7 px-3 border-b border-white/10 bg-studio-panel flex items-center justify-between text-xs-tight text-slate-400 shrink-0 gap-4">
-    <div class="flex items-center gap-3 min-w-0">
-      <span class="font-semibold text-slate-200">Timeline</span>
-      <span aria-hidden="true" class="text-slate-600">
-        ·
-      </span>
-      <span class="truncate">Drag markers horizontally to adjust timing</span>
+  <div class="h-7 px-4 sm:px-5 border-b border-white/10 bg-studio-panel flex items-center justify-between text-xs-tight text-slate-400 shrink-0 gap-4">
+    <div class="flex items-center gap-2 min-w-0">
+      <span class="font-semibold text-slate-200">Línea de tiempo</span>
     </div>
     <TimelineHeaderControls client:load />
   </div>

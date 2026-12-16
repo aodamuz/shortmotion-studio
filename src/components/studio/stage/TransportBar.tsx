@@ -1,7 +1,7 @@
 import { memo, useEffect } from "react";
+import { formatTimecode } from "@studio/core/math";
 import { usePlaybackStore } from "@studio/store/playback-store";
 import { projectStore, useProjectStore } from "@studio/store/project-store";
-import { formatTimecodeRange } from "@studio/store/studio-helpers";
 import { studioRuntime } from "@studio/studio-runtime";
 
 const LOOP_BASE_CLASS =
@@ -15,7 +15,7 @@ const TimecodeDisplay = memo(function TimecodeDisplay() {
 
   return (
     <div className="font-mono text-xs sm:text-sm text-slate-100 tabular-nums tracking-tight whitespace-nowrap">
-      {formatTimecodeRange(currentTime, duration)}
+      {`${formatTimecode(currentTime)} / ${formatTimecode(duration)}`}
     </div>
   );
 });

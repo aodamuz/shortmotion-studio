@@ -1,8 +1,7 @@
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
-
+import type { SceneMarker } from "@studio/types";
 import { projectStore } from "./project-store";
-import { formatActiveSceneLabel } from "./studio-helpers";
 
 export interface PlaybackStoreState {
   currentTime: number;
@@ -11,9 +10,15 @@ export interface PlaybackStoreState {
   isMuted: boolean;
   activeSceneIndex: number;
   activeSceneLabel: string;
-  bassPct: number;
-  midPct: number;
-  highPct: number;
+}
+
+export function formatActiveSceneLabel(
+  index: number,
+  marker: SceneMarker | undefined
+): string {
+  if (!marker) return "";
+  const num = String(index + 1).padStart(2, "0");
+  return `${num}. ${marker.label}`;
 }
 
 const initialActiveSceneLabel = formatActiveSceneLabel(
@@ -28,9 +33,6 @@ export const playbackStore = createStore<PlaybackStoreState>()(() => ({
   isMuted: false,
   activeSceneIndex: 0,
   activeSceneLabel: initialActiveSceneLabel,
-  bassPct: 0,
-  midPct: 0,
-  highPct: 0,
 }));
 
 export function usePlaybackStore<T>(

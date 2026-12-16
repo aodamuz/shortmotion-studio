@@ -1,23 +1,24 @@
 ---
 import JsonEditorModal from "@components/studio/modals/JsonEditorModal.tsx";
+import MediaPickerModal from "@components/studio/modals/MediaPickerModal.tsx";
 import OfflineExportModal from "@components/studio/modals/OfflineExportModal.tsx";
 import "@styles/global.css";
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang="es">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>ShortMotion Studio</title>
     <meta
       name="description"
-      content="Deterministic 9:16 and 16:9 WebGL kinetic motion studio with categorized asset library and offline frame-by-frame video export."
+      content="Estudio visual por capas en 9:16 y 16:9 con escenas independientes, pistas de audio mezcladas, reactividad en tiempo real y exportación MP4/WebM."
     />
     <meta property="og:title" content="ShortMotion Studio" />
     <meta
       property="og:description"
-      content="Deterministic 9:16 and 16:9 WebGL kinetic motion studio with categorized asset library and offline frame-by-frame video export."
+      content="Estudio visual por capas en 9:16 y 16:9 con escenas independientes, pistas de audio mezcladas, reactividad en tiempo real y exportación MP4/WebM."
     />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -37,6 +38,7 @@ import "@styles/global.css";
     <slot />
 
     <JsonEditorModal client:load />
+    <MediaPickerModal client:load />
     <OfflineExportModal client:load />
 
     <script is:inline src="/vendor/webm-writer-0.2.0.js"></script>

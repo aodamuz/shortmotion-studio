@@ -1,8 +1,6 @@
 ---
 import type { BundledAssetEntry } from "@studio/types";
-import SidebarTabSwitcher from "@components/studio/sidebar/SidebarTabSwitcher.tsx";
-import MarkersPanel from "@components/studio/sidebar/MarkersPanel.tsx";
-import MediaPanel from "@components/studio/sidebar/MediaPanel.tsx";
+import StudioSidebarPanel from "@components/studio/sidebar/StudioSidebarPanel.tsx";
 
 interface Props {
   initialAssets?: BundledAssetEntry[];
@@ -12,7 +10,5 @@ const { initialAssets = [] } = Astro.props;
 ---
 
 <aside class="w-sidebar lg:w-sidebar-lg shrink-0 border-r border-white/10 bg-studio-panel flex flex-col min-h-0">
-  <SidebarTabSwitcher client:load />
-  <MarkersPanel client:load initialAssets={initialAssets} />
-  <MediaPanel client:load initialAssets={initialAssets} />
+  <StudioSidebarPanel client:load initialAssets={initialAssets} />
 </aside>

@@ -1,23 +1,13 @@
 import * as Mp4Muxer from "mp4-muxer";
+import { clamp, getStageDimensions } from "@studio/core/math";
 import {
-  clamp,
-  computeActiveSceneState,
-  getStageDimensions,
-  resolveGallerySlotIndex,
-} from "@studio/core/math";
+  evaluateActiveScenesAtTime,
+  resolveVideoPlaybackState,
+} from "@studio/core/timeline-math";
 import type { AudioManager } from "@studio/media/audio-manager";
 import type { MediaManager } from "@studio/media/media-manager";
 import type { StageEngine } from "@studio/renderer/stage-engine";
-import type { ExportMode, ProjectScript } from "@studio/types";
-
-export function detectExportMode(): ExportMode {
-  const hasWebCodecs = Boolean(
-    window.isSecureContext &&
-      typeof window.VideoEncoder === "function" &&
-      typeof window.VideoFrame === "function"
-  );
-  return hasWebCodecs ? "mp4" : "webm";
-}
+import type { ProjectScript } from "@studio/types";
 
 async function pickSupportedVideoCodec(
   fps: 30 | 60,
@@ -46,6 +36,30 @@ async function pickSupportedVideoCodec(
     }
   }
   return null;
+}
+
+async function checkAacEncoderSupport(
+  sampleRate: number,
+  numberOfChannels: number
+): Promise<boolean> {
+  if (
+    !window.isSecureContext ||
+    typeof window.AudioEncoder !== "function" ||
+    typeof window.AudioData !== "function"
+  ) {
+    return false;
+  }
+  try {
+    const res = await AudioEncoder.isConfigSupported({
+      codec: "mp4a.40.2",
+      sampleRate,
+      numberOfChannels,
+      bitrate: 128_000,
+    });
+    return Boolean(res?.supported);
+  } catch {
+    return false;
+  }
 }
 
 function seekVideoDeterministically(
@@ -124,33 +138,38 @@ export class VideoExporter {
     script: ProjectScript,
     t: number
   ): Promise<void> {
-    const activeState = computeActiveSceneState(script.markers, t);
-    const activeIdx = activeState ? activeState.index : 0;
+    const activeState = evaluateActiveScenesAtTime(script.markers, t);
+    const activeEntries = activeState?.activeEntries ?? [];
     const syncedIds = new Set<string>();
 
-    for (let i = 0; i < this.stageEngine.sceneInstances.length; i++) {
-      const rec = this.stageEngine.sceneInstances[i];
-      const m = rec.marker;
-      const inWindow =
-        i === activeIdx ||
-        (t >= m.startTime - 0.8 && t <= m.startTime + m.duration + 0.35);
-      if (!inWindow) continue;
+    for (const entry of activeEntries) {
+      const m = entry.marker;
+      const dt = entry.dt;
 
-      const dt = Math.max(0, t - m.startTime);
-      let galleryId = m.content.mediaId;
-      if (rec.loadedGalleryIds.length > 0) {
-        const slotIdx = resolveGallerySlotIndex(
-          rec.loadedGalleryIds.length,
-          m.duration,
-          dt
-        );
-        galleryId = rec.loadedGalleryIds[slotIdx];
+      const videoCandidates: Array<{
+        mediaId: string;
+        naturalDuration?: number;
+      }> = [];
+      if (m.layers.video.visible && m.layers.video.mediaId) {
+        videoCandidates.push({
+          mediaId: m.layers.video.mediaId,
+          naturalDuration: m.layers.video.naturalDuration,
+        });
+      }
+      if (
+        m.layers.background.visible &&
+        m.layers.background.mode === "media" &&
+        m.layers.background.mediaId
+      ) {
+        videoCandidates.push({
+          mediaId: m.layers.background.mediaId,
+          naturalDuration: undefined,
+        });
       }
 
-      const candidates = [galleryId, m.content.bgMediaId || ""];
-      for (const mediaId of candidates) {
-        if (!mediaId || syncedIds.has(mediaId)) continue;
-        const asset = this.mediaManager.get(mediaId);
+      for (const cand of videoCandidates) {
+        if (syncedIds.has(cand.mediaId)) continue;
+        const asset = this.mediaManager.get(cand.mediaId);
         if (
           asset?.kind === "video" &&
           asset.element instanceof HTMLVideoElement &&
@@ -158,22 +177,78 @@ export class VideoExporter {
           asset.ctx &&
           asset.texture
         ) {
-          syncedIds.add(mediaId);
+          syncedIds.add(cand.mediaId);
           if (!asset.element.paused) {
             asset.element.pause();
           }
-          const vDur = Math.max(
+          const natDur = Math.max(
             0.1,
             Number.isFinite(asset.element.duration) && asset.element.duration > 0
               ? asset.element.duration
-              : asset.duration || 5
+              : cand.naturalDuration || asset.duration || 5
           );
-          const localT = dt % vDur;
-          await seekVideoDeterministically(asset.element, localT);
+          const pb = resolveVideoPlaybackState(dt, m.duration, natDur);
+          await seekVideoDeterministically(asset.element, pb.mediaTime);
           this.mediaManager.drawVideoFrame(asset);
         }
       }
     }
+  }
+
+  private async encodeMixedAudioIntoMuxer(
+    audioBuffer: AudioBuffer,
+    muxer: Mp4Muxer.Muxer<Mp4Muxer.ArrayBufferTarget>
+  ): Promise<void> {
+    const sampleRate = audioBuffer.sampleRate;
+    const numberOfChannels = Math.min(2, Math.max(1, audioBuffer.numberOfChannels));
+    const totalSamples = audioBuffer.length;
+    const left = audioBuffer.getChannelData(0);
+    const right =
+      numberOfChannels > 1 ? audioBuffer.getChannelData(1) : left;
+
+    let audioErr: Error | null = null;
+    const audioEncoder = new AudioEncoder({
+      output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),
+      error: (err) => {
+        audioErr = err instanceof Error ? err : new Error(String(err));
+      },
+    });
+
+    audioEncoder.configure({
+      codec: "mp4a.40.2",
+      sampleRate,
+      numberOfChannels,
+      bitrate: 128_000,
+    });
+
+    const chunkFrames = 1024;
+    for (let offset = 0; offset < totalSamples; offset += chunkFrames) {
+      if (this.cancelled || audioErr) break;
+      const frames = Math.min(chunkFrames, totalSamples - offset);
+      const planar = new Float32Array(frames * numberOfChannels);
+      planar.set(left.subarray(offset, offset + frames), 0);
+      if (numberOfChannels > 1) {
+        planar.set(right.subarray(offset, offset + frames), frames);
+      }
+      const timestampUs = Math.round((offset / sampleRate) * 1_000_000);
+      const audioData = new AudioData({
+        format: "f32-planar",
+        sampleRate,
+        numberOfFrames: frames,
+        numberOfChannels,
+        timestamp: timestampUs,
+        data: planar,
+      });
+      audioEncoder.encode(audioData);
+      audioData.close();
+      if (audioEncoder.encodeQueueSize > 12) {
+        await new Promise((r) => window.setTimeout(r, 4));
+      }
+    }
+
+    await audioEncoder.flush();
+    audioEncoder.close();
+    if (audioErr) throw audioErr;
   }
 
   public async exportProject(
@@ -203,10 +278,37 @@ export class VideoExporter {
     } | null = null;
 
     try {
+      await this.audioManager.syncClips(script.audioTracks, this.mediaManager);
+      const mixedAudioBuffer = useMp4
+        ? await this.audioManager.renderOfflineAudioMix(
+            script.audioTracks,
+            script.duration,
+            48000
+          )
+        : null;
+      const canMuxAudio =
+        Boolean(mixedAudioBuffer) &&
+        (await checkAacEncoderSupport(
+          mixedAudioBuffer!.sampleRate,
+          Math.min(2, Math.max(1, mixedAudioBuffer!.numberOfChannels))
+        ));
+
       if (useMp4 && codec) {
         muxer = new Mp4Muxer.Muxer({
           target: new Mp4Muxer.ArrayBufferTarget(),
           video: { codec: "avc", width: dims.width, height: dims.height },
+          ...(canMuxAudio && mixedAudioBuffer
+            ? {
+                audio: {
+                  codec: "aac",
+                  numberOfChannels: Math.min(
+                    2,
+                    Math.max(1, mixedAudioBuffer.numberOfChannels)
+                  ),
+                  sampleRate: mixedAudioBuffer.sampleRate,
+                },
+              }
+            : {}),
           fastStart: "in-memory",
         });
         encoder = new VideoEncoder({
@@ -238,14 +340,11 @@ export class VideoExporter {
 
         const t = frame / fps;
         await this.syncActiveVideosForExport(script, t);
-        const activeState = computeActiveSceneState(script.markers, t);
-        const sceneReact = activeState?.marker.content.audioReactivity;
-        const effectiveReact =
-          typeof sceneReact === "number" && Number.isFinite(sceneReact)
-            ? sceneReact
-            : script.audioReactivity;
-        const audio = this.audioManager.getEffectiveAudio(t, effectiveReact);
-        this.stageEngine.renderFrame(script, t, audio, true, false);
+        const rawAudio = this.audioManager.getMixedAudioAtTime(
+          script.audioTracks,
+          t
+        );
+        this.stageEngine.renderFrame(script, t, rawAudio, true, false);
 
         if (useMp4 && encoder) {
           while (encoder.encodeQueueSize > 4 && !this.cancelled && !encoderError) {
@@ -279,6 +378,11 @@ export class VideoExporter {
           await encoder.flush();
           if (encoderError) throw encoderError;
           encoder.close();
+
+          if (canMuxAudio && mixedAudioBuffer) {
+            await this.encodeMixedAudioIntoMuxer(mixedAudioBuffer, muxer);
+          }
+
           muxer.finalize();
           downloadBlob(
             new Blob([muxer.target.buffer], { type: "video/mp4" }),
@@ -299,7 +403,7 @@ export class VideoExporter {
           // ignore close failure after encoder error
         }
       }
-      callbacks.onError(err instanceof Error ? err.message : String(err));
+      callbacks.onError(err instanceof Error ? err : String(err));
     } finally {
       this.isExporting = false;
       callbacks.onFinish();

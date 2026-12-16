@@ -1,12 +1,11 @@
 import { memo, useMemo } from "react";
 import { matchesAssetCategoryFilter } from "@studio/core/assets-catalog";
 import { useProjectStore } from "@studio/store/project-store";
-import { useStudioAssets } from "../useStudioAssets";
 import AssetFilterBar from "./AssetFilterBar";
 import MediaAssetCard from "./MediaAssetCard";
 
 export default memo(function MediaLibraryList() {
-  const assets = useStudioAssets();
+  const assets = useProjectStore((s) => s.assets);
   const activeAssetFilter = useProjectStore((s) => s.activeAssetFilter);
 
   const filteredAssets = useMemo(

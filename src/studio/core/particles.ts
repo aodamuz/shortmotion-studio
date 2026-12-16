@@ -57,7 +57,11 @@ export function createParticleSeedBank(
         isAccent: burstRng() > 0.32,
       });
     }
-    const accentColor = marker.content?.accentColor || "#FF4D2E";
+    const accentColor =
+      marker.layers?.background?.accentColor ||
+      marker.layers?.text?.accentColor ||
+      marker.markerColor ||
+      "#FF4D2E";
     return {
       startTime: marker.startTime,
       accentColor,

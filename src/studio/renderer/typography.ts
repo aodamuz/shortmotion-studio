@@ -9,26 +9,29 @@ import type {
 
 export function createKineticHeadline(marker: SceneMarker): KineticHeadlineObj {
   const container = new PIXI.Container();
-  const content = marker.content;
-  const lines = String(content.headline || "MOTION").split("|");
+  const txt = marker.layers.text;
+  const rawHeadline = String(txt.headline || "").trim();
+  const units: KineticUnit[] = [];
+
+  if (!rawHeadline) {
+    return { container, units };
+  }
+
+  const lines = rawHeadline.split("|").map((l) => l.trim()).filter(Boolean);
+  if (lines.length === 0) {
+    return { container, units };
+  }
+
   const highlightSet = new Set(
-    (content.highlightWords || []).map((w) => w.trim().toUpperCase())
+    (txt.highlightWords || []).map((w) => w.trim().toUpperCase())
   );
 
-  const textColorInt = hexToInt(content.textColor || "#FFFFFF");
-  const accentColorInt = hexToInt(content.accentColor || "#FF4D2E");
-  const splitMode = content.splitMode === "chars" ? "chars" : "words";
-  const baseFontSize =
-    marker.type === "product-showcase"
-      ? lines.length >= 3
-        ? 78
-        : 86
-      : lines.length >= 3
-        ? 102
-        : 114;
+  const textColorInt = hexToInt(txt.textColor || "#FFFFFF");
+  const accentColorInt = hexToInt(txt.accentColor || "#FF4D2E");
+  const splitMode = txt.splitMode === "chars" ? "chars" : "words";
+  const baseFontSize = lines.length >= 3 ? 96 : 108;
   const lineHeight = baseFontSize * 1.14;
   const totalHeight = lines.length * lineHeight;
-  const units: KineticUnit[] = [];
 
   lines.forEach((lineText, lineIdx) => {
     const lineContainer = new PIXI.Container();
@@ -36,19 +39,19 @@ export function createKineticHeadline(marker: SceneMarker): KineticHeadlineObj {
 
     const maskGraphic = new PIXI.Graphics();
     maskGraphic
-      .rect(-520, -lineHeight * 0.65, 1040, lineHeight * 1.3)
+      .rect(-560, -lineHeight * 0.65, 1120, lineHeight * 1.3)
       .fill({ color: 0xffffff, alpha: 1 });
     lineContainer.addChild(maskGraphic);
 
     const innerLine = new PIXI.Container();
-    if (content.kineticStyle === "mask-reveal") {
+    if (txt.kineticStyle === "mask-reveal") {
       innerLine.mask = maskGraphic;
     } else {
       maskGraphic.visible = false;
     }
     lineContainer.addChild(innerLine);
 
-    const tokens = lineText.trim().split(/\s+/).filter(Boolean);
+    const tokens = lineText.split(/\s+/).filter(Boolean);
     let cursorX = 0;
 
     tokens.forEach((word, wIdx) => {
@@ -86,10 +89,17 @@ export function createKineticHeadline(marker: SceneMarker): KineticHeadlineObj {
 
           const unitWrap = new PIXI.Container();
           unitWrap.addChild(pulseWrap);
-          unitWrap.x = cursorX + chText.width / 2;
+          const ux = cursorX + chText.width / 2;
+          unitWrap.x = ux;
           cursorX += chText.width + 2;
           innerLine.addChild(unitWrap);
-          units.push({ node: unitWrap, pulseNode: pulseWrap, isHighlighted });
+          units.push({
+            node: unitWrap,
+            pulseNode: pulseWrap,
+            isHighlighted,
+            baseX: ux,
+            baseY: 0,
+          });
         }
         if (wIdx < tokens.length - 1) cursorX += baseFontSize * 0.32;
       } else {
@@ -115,8 +125,8 @@ export function createKineticHeadline(marker: SceneMarker): KineticHeadlineObj {
         if (isHighlighted) {
           pulseWrap.scale.set(1.08);
         }
-        const highlightStyle = content.highlightStyle || "pill";
-        if (isHighlighted && marker.type !== "portal-climax" && highlightStyle !== "plain") {
+        const highlightStyle = txt.highlightStyle || "pill";
+        if (isHighlighted && highlightStyle !== "plain") {
           const deco = new PIXI.Graphics();
           if (highlightStyle === "underline") {
             deco
@@ -159,10 +169,17 @@ export function createKineticHeadline(marker: SceneMarker): KineticHeadlineObj {
 
         const wordWrap = new PIXI.Container();
         wordWrap.addChild(pulseWrap);
-        wordWrap.x = cursorX + wordText.width / 2;
+        const wx = cursorX + wordText.width / 2;
+        wordWrap.x = wx;
         cursorX += wordText.width + baseFontSize * 0.32;
         innerLine.addChild(wordWrap);
-        units.push({ node: wordWrap, pulseNode: pulseWrap, isHighlighted });
+        units.push({
+          node: wordWrap,
+          pulseNode: pulseWrap,
+          isHighlighted,
+          baseX: wx,
+          baseY: 0,
+        });
       }
     });
 
@@ -179,25 +196,24 @@ export function createKineticHeadline(marker: SceneMarker): KineticHeadlineObj {
 
 export function createSublineGroup(marker: SceneMarker): SublineGroupObj {
   const container = new PIXI.Container();
-  const content = marker.content;
-  const items = String(content.subline || "")
+  const txt = marker.layers.text;
+  const items = String(txt.subline || "")
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
-  const accentColorInt = hexToInt(content.accentColor || "#FF4D2E");
-  const textColorInt = hexToInt(content.textColor || "#FFFFFF");
+  const accentColorInt = hexToInt(txt.accentColor || "#FF4D2E");
+  const textColorInt = hexToInt(txt.textColor || "#FFFFFF");
   const nodes: PIXI.Container[] = [];
 
   items.forEach((label, idx) => {
     const row = new PIXI.Container();
-    const isPrimaryCta = marker.type === "cta-closer" && idx === 0;
     const text = new PIXI.Text({
       text: label,
       style: new PIXI.TextStyle({
         fontFamily: "Plus Jakarta Sans, sans-serif",
-        fontSize: marker.type === "cta-closer" ? 38 : 34,
+        fontSize: 34,
         fontWeight: "700",
-        fill: isPrimaryCta ? 0xffffff : textColorInt,
+        fill: textColorInt,
         letterSpacing: 2.5,
       }),
     });
@@ -205,22 +221,15 @@ export function createSublineGroup(marker: SceneMarker): SublineGroupObj {
 
     const bg = new PIXI.Graphics();
     const padX = 34;
-    const boxW = Math.max(320, text.width + padX * 2);
-    const boxH = 70;
-    if (isPrimaryCta) {
-      bg.roundRect(-boxW / 2, -boxH / 2, boxW, boxH, 16).fill({
-        color: accentColorInt,
-        alpha: 1,
-      });
-    } else {
-      bg.roundRect(-boxW / 2, -boxH / 2, boxW, boxH, 14)
-        .fill({ color: textColorInt, alpha: 0.08 })
-        .stroke({ color: accentColorInt, width: 2, alpha: 0.65 });
-    }
+    const boxW = Math.max(300, text.width + padX * 2);
+    const boxH = 68;
+    bg.roundRect(-boxW / 2, -boxH / 2, boxW, boxH, 14)
+      .fill({ color: textColorInt, alpha: 0.08 })
+      .stroke({ color: accentColorInt, width: 2, alpha: 0.65 });
 
     row.addChild(bg);
     row.addChild(text);
-    row.y = idx * 88;
+    row.y = idx * 84;
     container.addChild(row);
     nodes.push(row);
   });

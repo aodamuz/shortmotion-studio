@@ -1,39 +1,47 @@
-import {
-  selectSelectedMarker,
-  useProjectStore,
-} from "@studio/store/project-store";
-import { studioRuntime } from "@studio/studio-runtime";
-import BackgroundMediaColorsSection from "./inspector/BackgroundMediaColorsSection";
-import EffectsAudioSection from "./inspector/EffectsAudioSection";
-import TimingCameraSection from "./inspector/TimingCameraSection";
-import TransformRotationSection from "./inspector/TransformRotationSection";
-import TypographySection from "./inspector/TypographySection";
+import { memo } from "react";
+import { selectSelectedAudioClip, useProjectStore } from "@studio/store/project-store";
+import type { InspectorFocus } from "@studio/types";
+import AudioClipInspector from "./inspector/AudioClipInspector";
+import BackgroundLayerPanel from "./inspector/BackgroundLayerPanel";
+import EffectsReactivityPanel from "./inspector/EffectsReactivityPanel";
+import InspectorLayerTabs from "./inspector/InspectorLayerTabs";
+import LayerOrderSection from "./inspector/LayerOrderSection";
+import MediaLayerPanel from "./inspector/MediaLayerPanel";
+import ProceduralLayerPanel from "./inspector/ProceduralLayerPanel";
+import SceneTimingSection from "./inspector/SceneTimingSection";
+import TextLayerPanel from "./inspector/TextLayerPanel";
 
-export default function SceneInspector() {
-  const marker = useProjectStore(selectSelectedMarker);
-  const canDelete = useProjectStore((s) => s.script.markers.length > 1);
+export default memo(function SceneInspector() {
+  const isAudioClip = useProjectStore(
+    (s) => s.inspectorFocus === "audio-clip" && Boolean(selectSelectedAudioClip(s))
+  );
+  const activeFocus: InspectorFocus = useProjectStore((s) =>
+    s.inspectorFocus === "audio-clip" || s.inspectorFocus === "scene"
+      ? "text"
+      : s.inspectorFocus
+  );
+
+  if (isAudioClip) {
+    return <AudioClipInspector />;
+  }
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto bg-studio-dock divide-y divide-white/10 text-xs">
-      <div className="px-3 py-2 flex items-center justify-between bg-studio-bar/60 sticky top-0 z-10 backdrop-blur">
-        <h2 className="text-xs font-semibold text-slate-200">Scene Inspector</h2>
-        <button
-          type="button"
-          disabled={!canDelete}
-          onClick={() => studioRuntime.deleteSelectedMarker()}
-          className={`text-xs-tight text-rose-400 hover:text-rose-300 font-medium whitespace-nowrap shrink-0 cursor-pointer ${
-            !canDelete ? "opacity-40 cursor-not-allowed" : ""
-          }`}
-        >
-          Delete Scene
-        </button>
+    <div className="flex-1 min-h-0 flex flex-col bg-studio-dock overflow-hidden text-xs">
+      <div className="shrink-0 bg-studio-panel/80">
+        <SceneTimingSection />
+        <LayerOrderSection />
       </div>
 
-      <TimingCameraSection marker={marker} />
-      <TypographySection markerId={marker.id} content={marker.content} />
-      <BackgroundMediaColorsSection content={marker.content} />
-      <EffectsAudioSection content={marker.content} />
-      <TransformRotationSection content={marker.content} />
+      <InspectorLayerTabs />
+
+      <div className="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-2.5">
+        {activeFocus === "background" && <BackgroundLayerPanel />}
+        {activeFocus === "video" && <MediaLayerPanel mode="video" />}
+        {activeFocus === "image" && <MediaLayerPanel mode="image" />}
+        {activeFocus === "text" && <TextLayerPanel />}
+        {activeFocus === "procedural" && <ProceduralLayerPanel />}
+        {activeFocus === "effects" && <EffectsReactivityPanel />}
+      </div>
     </div>
   );
-}
+});

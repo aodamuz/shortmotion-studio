@@ -2,7 +2,6 @@ import type * as PIXI from "pixi.js";
 import { clamp, hexToInt, isColorBright } from "@studio/core/math";
 import { evaluateParticlesAtTime } from "@studio/core/particles";
 import type {
-  ActiveSceneState,
   EffectiveAudioSample,
   ParticleFrame,
   ParticleSeedBank,
@@ -34,12 +33,11 @@ export function renderVectorBackground(
   const CY = H * 0.5;
   const isWide = W > H;
   const minDim = Math.min(W, H);
-  const accentCol = theme?.accentCol ?? hexToInt(marker.content.accentColor || "#FF4D2E");
-  const secCol = theme?.secCol ?? hexToInt(marker.content.secondaryColor || "#38BDF8");
-  const world = marker.content.bgWorld || "sonic-shockwave";
-  const isLight =
-    theme?.isLight ??
-    (marker.type === "portal-climax" && isColorBright(marker.content.bgColor));
+  const bg = marker.layers.background;
+  const accentCol = theme?.accentCol ?? hexToInt(bg.accentColor || "#FF4D2E");
+  const secCol = theme?.secCol ?? hexToInt(bg.secondaryColor || "#38BDF8");
+  const world = bg.world || "sonic-shockwave";
+  const isLight = theme?.isLight ?? isColorBright(bg.color);
 
   ga.blendMode = isLight ? "normal" : "add";
   g.clear();
@@ -464,9 +462,10 @@ export function renderVectorBackground(
     return;
   }
 
+  // Fallback & new vector worlds (liquid-prism, cyber-prism, audio-nebula, minimal-grid)
   for (let pg = 0; pg < 5; pg++) {
     const pRad = (isWide ? 160 : 220) + pg * 135 + audio.bass * 36;
-    const sides = pg % 2 === 0 ? 6 : 4;
+    const sides = world === "cyber-prism" ? 4 : pg % 2 === 0 ? 6 : 4;
     SCRATCH_PTS.length = 0;
     for (let pv = 0; pv < sides; pv++) {
       const pa = (pv / sides) * Math.PI * 2 + t * (pg % 2 === 0 ? 0.24 : -0.32);
@@ -696,6 +695,47 @@ export function renderSceneEffectOverlay(
         alpha: clamp((0.16 + audio.transient * 0.28) * k, 0, 0.6),
       });
     }
+    return;
+  }
+
+  if (effect === "vhs-retro") {
+    const barY = ((t * 210) % (H + 180)) - 90;
+    g.rect(0, barY, W, 28).fill({ color: 0xffffff, alpha: clamp(0.12 * k, 0, 0.35) });
+    for (let y = 0; y < H; y += 8) {
+      g.rect(0, y, W, 2);
+    }
+    g.fill({ color: 0x000000, alpha: clamp(0.16 * k, 0, 0.45) });
+    g.rect(0, 0, 12, H).fill({ color: 0xff2a55, alpha: clamp(0.18 * k, 0, 0.4) });
+    g.rect(W - 12, 0, 12, H).fill({ color: 0x22d3ee, alpha: clamp(0.18 * k, 0, 0.4) });
+    return;
+  }
+
+  if (effect === "radial-blur") {
+    const rings = 4;
+    for (let r = 0; r < rings; r++) {
+      const rad = Math.max(W, H) * (0.34 + r * 0.14) - audio.bass * 32;
+      g.circle(CX, CY, rad).stroke({
+        color: r % 2 === 0 ? accentCol : secCol,
+        width: 48,
+        alpha: clamp((0.08 + audio.mid * 0.08) * k, 0, 0.28),
+      });
+    }
+    return;
+  }
+
+  if (effect === "neon-frame") {
+    const pad = 26;
+    const glow = clamp((0.6 + audio.bass * 0.4) * k, 0, 1);
+    g.roundRect(pad, pad, W - pad * 2, H - pad * 2, 24).stroke({
+      color: accentCol,
+      width: 12 + audio.bass * 8,
+      alpha: glow * 0.35,
+    });
+    g.roundRect(pad, pad, W - pad * 2, H - pad * 2, 24).stroke({
+      color: 0xffffff,
+      width: 3,
+      alpha: glow * 0.85,
+    });
   }
 }
 
@@ -703,8 +743,7 @@ export function renderDeterministicParticles(
   pg: PIXI.Graphics,
   particleBank: ParticleSeedBank,
   t: number,
-  activeState: ActiveSceneState | null,
-  fallbackMarker: SceneMarker,
+  marker: SceneMarker,
   audio: EffectiveAudioSample,
   theme?: MarkerThemeColors,
   stageWidth = 1080,
@@ -714,21 +753,17 @@ export function renderDeterministicParticles(
   const CY = stageHeight * 0.5;
   pg.clear();
 
-  const marker = activeState ? activeState.marker : fallbackMarker;
-  const accentInt =
-    theme?.accentCol ?? hexToInt(marker.content.accentColor || "#FF4D2E");
-  const secInt =
-    theme?.secCol ?? hexToInt(marker.content.secondaryColor || "#38BDF8");
-  const isLight =
-    theme?.isLight ??
-    (marker.type === "portal-climax" && isColorBright(marker.content.bgColor));
+  const bg = marker.layers.background;
+  const accentInt = theme?.accentCol ?? hexToInt(bg.accentColor || "#FF4D2E");
+  const secInt = theme?.secCol ?? hexToInt(bg.secondaryColor || "#38BDF8");
+  const isLight = theme?.isLight ?? isColorBright(bg.color);
   const baseDustInt = isLight ? 0x1e293b : 0xffffff;
   pg.blendMode = isLight ? "normal" : "add";
 
-  const style = marker.content.particleStyle || "default";
+  const style = marker.particleStyle || "none";
   const density =
-    typeof marker.content.particleDensity === "number"
-      ? clamp(marker.content.particleDensity, 0, 2)
+    typeof marker.particleDensity === "number"
+      ? clamp(marker.particleDensity, 0, 2)
       : 1.0;
   if (style === "none" || density <= 0.01) return;
 
@@ -775,6 +810,27 @@ export function renderDeterministicParticles(
           width: Math.max(1.8, p.size * 0.7),
           alpha: clamp(p.alpha * highBoost * alphaMul, 0.12, 0.95),
         });
+    } else if (style === "confetti") {
+      const fallY = ((py + t * 210) % stageHeight + stageHeight) % stageHeight;
+      const w = 10 + p.size * 1.6;
+      const h = 5 + p.size * 0.9;
+      pg.rect(px + Math.sin(t * 3 + i) * 24, fallY, w, h).fill({
+        color: i % 3 === 0 ? accentInt : i % 3 === 1 ? secInt : 0xfbbf24,
+        alpha: clamp(p.alpha * 0.95 * alphaMul, 0.25, 0.95),
+      });
+    } else if (style === "embers") {
+      const riseY = ((py - t * 140) % stageHeight + stageHeight) % stageHeight;
+      pg.circle(px + Math.sin(t * 2.5 + i) * 20, riseY, p.size * (1.2 + audio.bass * 0.6)).fill({
+        color: i % 2 === 0 ? accentInt : 0xf97316,
+        alpha: clamp(p.alpha * (0.7 + audio.high * 0.4) * alphaMul, 0.15, 0.95),
+      });
+    } else if (style === "matrix-rain") {
+      const colX = Math.floor((px / stageWidth) * 26) * (stageWidth / 26);
+      const dropY = ((py + t * 340) % stageHeight + stageHeight) % stageHeight;
+      pg.rect(colX, dropY, 4, 24 + p.size * 6).fill({
+        color: i % 4 === 0 ? 0xffffff : secInt,
+        alpha: clamp(p.alpha * 0.78 * alphaMul, 0.12, 0.9),
+      });
     } else {
       pg.circle(px, py, p.size * bassExpand).fill({
         color,
@@ -783,7 +839,7 @@ export function renderDeterministicParticles(
     }
   }
 
-  if (style !== "snow") {
+  if (style !== "snow" && style !== "confetti" && style !== "matrix-rain") {
     const burstWidthMul = 1 + audio.transient * 0.4;
     const maxBursts = Math.min(
       evalOut.bursts.length,
@@ -802,7 +858,7 @@ export function renderDeterministicParticles(
     }
   }
 
-  if (audio.transient > 0.36 && style !== "bokeh" && style !== "snow") {
+  if (audio.transient > 0.36 && style === "default") {
     const sparkCount = Math.round(14 * clamp(density, 0.4, 1.8));
     const sAlpha = clamp((audio.transient - 0.36) * 1.4, 0, 0.85);
     const phaseOff = Math.floor(t * 8) * 0.41;

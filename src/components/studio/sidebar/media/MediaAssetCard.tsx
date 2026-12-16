@@ -1,5 +1,5 @@
 import { memo, useEffect, useState } from "react";
-import type { MediaAssetSummary } from "@studio/store/studio-helpers";
+import type { MediaAssetSummary } from "@studio/store/project-store";
 import { studioRuntime } from "@studio/studio-runtime";
 
 interface MediaAssetCardProps {
@@ -32,7 +32,7 @@ export default memo(function MediaAssetCard({ asset }: MediaAssetCardProps) {
       ) : (
         <div className="w-11 h-11 rounded bg-studio-surface border border-white/10 flex items-center justify-center text-2xs font-mono text-slate-400 shrink-0">
           {asset.kind === "audio"
-            ? "WAV"
+            ? "AUD"
             : asset.kind === "video"
               ? "VID"
               : "3D"}
@@ -45,7 +45,7 @@ export default memo(function MediaAssetCard({ asset }: MediaAssetCardProps) {
             {asset.name}
           </div>
           <div className="text-2xs text-slate-400 truncate">
-            {asset.category} · {asset.uploaded ? "uploaded" : asset.source}
+            {asset.category} · {asset.uploaded ? "subido" : asset.source}
           </div>
         </div>
 
@@ -53,38 +53,90 @@ export default memo(function MediaAssetCard({ asset }: MediaAssetCardProps) {
           {asset.kind === "audio" ? (
             <button
               type="button"
-              onClick={() =>
-                void studioRuntime.loadContainerAudio(
-                  asset.id,
-                  cacheBustedUrl,
-                  asset.fileName || asset.name,
-                  asset.name,
-                  asset.relativePath
-                )
-              }
+              onClick={() => void studioRuntime.addAudioClipFromAsset(asset.id, 0)}
               className="px-2 py-0.5 text-2xs font-semibold bg-studio-elevated hover:bg-studio-hover text-sky-300 rounded border border-sky-500/30 shrink-0 cursor-pointer"
             >
-              Use Audio
+              + Pista Audio
             </button>
-          ) : (
+          ) : asset.kind === "video" ? (
             <>
               <button
                 type="button"
-                onClick={() => studioRuntime.applyAssetAsCardMedia(asset.id)}
+                onClick={() => {
+                  studioRuntime.updateSelectedMarker({
+                    layers: {
+                      video: {
+                        mediaId: asset.id,
+                        naturalDuration: asset.duration,
+                        visible: true,
+                      },
+                    },
+                  });
+                  studioRuntime.switchSidebarTab("scenes");
+                }}
                 className="px-2 py-0.5 text-2xs font-semibold bg-studio-elevated hover:bg-studio-hover text-slate-100 rounded border border-white/10 shrink-0 cursor-pointer"
               >
-                Card Media
+                Capa Video
               </button>
-              {(asset.kind === "image" || asset.kind === "video") && (
-                <button
-                  type="button"
-                  onClick={() => studioRuntime.applyAssetAsBgMedia(asset.id)}
-                  className="px-2 py-0.5 text-2xs font-semibold bg-studio-surface hover:bg-studio-elevated text-sky-300 rounded border border-sky-500/30 shrink-0 cursor-pointer"
-                >
-                  Set as Bg
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => {
+                  studioRuntime.updateSelectedMarker({
+                    layers: {
+                      background: { mode: "media", mediaId: asset.id, visible: true },
+                    },
+                  });
+                  studioRuntime.switchSidebarTab("scenes");
+                }}
+                className="px-2 py-0.5 text-2xs font-semibold bg-studio-surface hover:bg-studio-elevated text-sky-300 rounded border border-sky-500/30 shrink-0 cursor-pointer"
+              >
+                Capa Fondo
+              </button>
             </>
+          ) : asset.kind === "image" ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  studioRuntime.updateSelectedMarker({
+                    layers: { image: { mediaId: asset.id, visible: true } },
+                  });
+                  studioRuntime.switchSidebarTab("scenes");
+                }}
+                className="px-2 py-0.5 text-2xs font-semibold bg-studio-elevated hover:bg-studio-hover text-slate-100 rounded border border-white/10 shrink-0 cursor-pointer"
+              >
+                Capa Imagen
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  studioRuntime.updateSelectedMarker({
+                    layers: {
+                      background: { mode: "media", mediaId: asset.id, visible: true },
+                    },
+                  });
+                  studioRuntime.switchSidebarTab("scenes");
+                }}
+                className="px-2 py-0.5 text-2xs font-semibold bg-studio-surface hover:bg-studio-elevated text-sky-300 rounded border border-sky-500/30 shrink-0 cursor-pointer"
+              >
+                Capa Fondo
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                studioRuntime.updateSelectedMarker({
+                  layers: {
+                    procedural: { preset: "aero-core", visible: true },
+                  },
+                });
+                studioRuntime.switchSidebarTab("scenes");
+              }}
+              className="px-2 py-0.5 text-2xs font-semibold bg-studio-elevated hover:bg-studio-hover text-slate-100 rounded border border-white/10 shrink-0 cursor-pointer"
+            >
+              Capa 3D
+            </button>
           )}
         </div>
       </div>

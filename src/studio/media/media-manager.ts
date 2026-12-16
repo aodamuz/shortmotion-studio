@@ -7,7 +7,6 @@ import {
   sanitizeUploadFileName,
 } from "@studio/core/assets-catalog";
 import { APPAREL_MEDIA_MANIFEST } from "@studio/core/presets";
-import { drawProceduralProductFrame } from "@studio/renderer/procedural-product";
 import type {
   AssetCategory,
   AssetSource,
@@ -16,7 +15,7 @@ import type {
   MediaAsset,
 } from "@studio/types";
 
-export function resolveBundledAssetUrl(
+function resolveBundledAssetUrl(
   fileName: string,
   category: "images" | "backgrounds" | "videos" | "audio" = "audio"
 ): string {
@@ -53,7 +52,6 @@ function disposeMediaAssetResources(asset: MediaAsset | undefined): void {
 export class MediaManager {
   private readonly assets = new Map<string, MediaAsset>();
   private readonly uploadedIds = new Set<string>();
-  private bundledAudioEntries: BundledAssetEntry[] = [];
   private lastManifestSignature = "";
   public lastIngestErrors: string[] = [];
 
@@ -85,10 +83,6 @@ export class MediaManager {
     return Array.from(this.assets.values());
   }
 
-  public getBundledAudio(): BundledAssetEntry[] {
-    return this.bundledAudioEntries;
-  }
-
   public get size(): number {
     return this.assets.size;
   }
@@ -103,23 +97,6 @@ export class MediaManager {
         asset.element.pause();
       }
     }
-  }
-
-  public ensureProceduralProductTexture(): PIXI.Texture {
-    const asset = this.assets.get("procedural-core")!;
-    if (!asset.canvas || !asset.texture) {
-      const canvas = document.createElement("canvas");
-      canvas.width = 760;
-      canvas.height = 760;
-      const ctx = canvas.getContext("2d")!;
-      drawProceduralProductFrame(ctx, 760, 760, 0, "#38BDF8");
-      asset.canvas = canvas;
-      asset.ctx = ctx;
-      asset.texture = new PIXI.Texture({
-        source: new PIXI.CanvasSource({ resource: canvas, scaleMode: "linear" }),
-      });
-    }
-    return asset.texture;
   }
 
   private async persistAssetToContainer(
@@ -360,7 +337,6 @@ export class MediaManager {
       }
     }
 
-    const audioEntries: BundledAssetEntry[] = [];
     const tasks: Array<Promise<boolean>> = [];
 
     for (const item of items) {
@@ -376,7 +352,6 @@ export class MediaManager {
         (item.kind === "audio" || Boolean(existing.texture));
 
       if (item.kind === "audio") {
-        audioEntries.push(item);
         if (!unchanged) {
           this.assets.set(item.id, {
             id: item.id,
@@ -433,7 +408,6 @@ export class MediaManager {
       }
     }
 
-    this.bundledAudioEntries = audioEntries;
     await Promise.all(tasks);
   }
 
@@ -495,25 +469,6 @@ export class MediaManager {
       texture: null,
     };
     this.assets.set(id, asset);
-
-    const entry: BundledAssetEntry = saved || {
-      id,
-      name: asset.name,
-      fileName: asset.fileName || safeName,
-      category: "audio",
-      kind: "audio",
-      url,
-      relativePath: relPath,
-      sizeBytes: file.size,
-      mtimeMs: asset.mtimeMs,
-      source: "container",
-    };
-    const existingIdx = this.bundledAudioEntries.findIndex((e) => e.id === id);
-    if (existingIdx >= 0) {
-      this.bundledAudioEntries[existingIdx] = entry;
-    } else {
-      this.bundledAudioEntries.push(entry);
-    }
     this.lastManifestSignature = "";
     return asset;
   }

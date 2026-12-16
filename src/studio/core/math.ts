@@ -1,10 +1,4 @@
-import type {
-  ActiveSceneState,
-  PortalMetrics,
-  SceneMarker,
-  StageDimensions,
-  VideoAspectRatio,
-} from "@studio/types";
+import type { StageDimensions, VideoAspectRatio } from "@studio/types";
 
 export function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
@@ -82,57 +76,12 @@ export function formatTimecode(seconds: number): string {
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}.${String(ms).padStart(3, "0")}`;
 }
 
-export function computeRulerStep(totalDuration: number): number {
-  const total = Math.max(1, Number(totalDuration) || 12);
-  if (total > 45) return 5;
-  if (total > 18) return 2;
-  return 1;
-}
-
-export function computeActiveSceneState(
-  markers: SceneMarker[],
-  t: number
-): ActiveSceneState | null {
-  if (!markers || markers.length === 0) return null;
-  let activeIndex = 0;
-  for (let i = 0; i < markers.length; i++) {
-    if (t >= markers[i].startTime - 0.0001) {
-      activeIndex = i;
-    }
-  }
-  const active = markers[activeIndex];
-  const dt = Math.max(0, t - active.startTime);
-  const progress = clamp(dt / Math.max(0.1, active.duration), 0, 1);
-  return {
-    index: activeIndex,
-    marker: active,
-    prevMarker: activeIndex > 0 ? markers[activeIndex - 1] : null,
-    dt,
-    progress,
-  };
-}
-
-export function computePortalMetrics(
-  dt: number,
-  transitionDuration = 0.95
-): PortalMetrics {
-  const dur = Math.max(0.2, transitionDuration || 0.95);
-  const u = clamp(dt / dur, 0, 1);
-  return {
-    u,
-    outgoingScale: 1000 ** u,
-    incomingScale: 1000 ** (u - 1),
-    maskRadius: 1280 * u ** 1.45,
-    flashAlpha: Math.sin(u * Math.PI) * 0.55,
-  };
-}
-
 export function normalizeAngleDeg(value: unknown, step = 5): number {
   const num = Number(value);
   if (!Number.isFinite(num)) return 0;
-  const clamped = clamp(num, 0, 360);
+  const clamped = clamp(num, -360, 360);
   if (step <= 0) return Math.round(clamped);
-  return clamp(Math.round(clamped / step) * step, 0, 360);
+  return clamp(Math.round(clamped / step) * step, -360, 360);
 }
 
 export function computeRotatedCoverScale(
@@ -181,16 +130,4 @@ export function getStageDimensions(
     label: "1080 × 1920 (9:16)",
     fileTag: "9x16",
   };
-}
-
-export function resolveGallerySlotIndex(
-  galleryCount: number,
-  duration: number,
-  dt: number
-): number {
-  if (galleryCount <= 1) return 0;
-  const safeDuration = Math.max(0.2, duration);
-  const slotDur = Math.max(1.15, safeDuration / galleryCount);
-  const clampedDt = Math.max(0, dt);
-  return clamp(Math.floor(clampedDt / slotDur), 0, galleryCount - 1);
 }

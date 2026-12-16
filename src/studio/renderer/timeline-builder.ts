@@ -1,1019 +1,737 @@
-import gsap from "gsap";
-import { ExpoScaleEase } from "gsap/EasePack";
+import { clamp, lerp } from "@studio/core/math";
 import type {
-  CameraState,
+  CameraRigType,
+  KineticHeadlineObj,
+  KineticStyle,
+  LayerAnimationPreset,
   SceneMarker,
-  SceneRenderInstance,
+  SublineGroupObj,
+  TransitionType,
 } from "@studio/types";
 
-let pluginsRegistered = false;
-
-export function registerGsapPlugins(): void {
-  if (pluginsRegistered) return;
-  gsap.registerPlugin(ExpoScaleEase);
-  pluginsRegistered = true;
+export interface LayerAnimTransform {
+  dx: number;
+  dy: number;
+  scaleX: number;
+  scaleY: number;
+  rotation: number;
+  alpha: number;
 }
 
-function applyMaskWipeTransition(
-  tl: gsap.core.Timeline,
-  sceneContainer: SceneRenderInstance["container"],
-  portalMask: SceneRenderInstance["portalMask"],
-  prevContainer: SceneRenderInstance["container"],
-  start: number,
-  dur: number,
-  drawMask: (progress: number) => void
-): void {
-  const proxy = { u: 0 };
-  tl.set(sceneContainer, { visible: true, alpha: 1 }, start);
-  tl.set(prevContainer, { visible: false, alpha: 0 }, start + dur);
-  tl.fromTo(
-    proxy,
-    { u: 0 },
-    {
-      u: 1,
-      duration: dur,
-      ease: "power3.out",
-      immediateRender: false,
-      onUpdate: () => {
-        if (sceneContainer.visible && proxy.u > 0.01 && proxy.u < 0.98) {
-          drawMask(proxy.u);
-          portalMask.visible = true;
-          sceneContainer.mask = portalMask;
-        } else {
-          sceneContainer.mask = null;
-          portalMask.visible = false;
-        }
-      },
-    },
-    start
-  );
+export interface CameraRigTransform {
+  dx: number;
+  dy: number;
+  scale: number;
+  rotation: number;
+  shakeAmp: number;
 }
 
-function applySceneTransition(
-  tl: gsap.core.Timeline,
-  inst: SceneRenderInstance,
-  prevInst: SceneRenderInstance | null,
-  camState: CameraState,
-  W: number,
-  H: number
-): void {
-  const CX = W * 0.5;
-  const CY = H * 0.5;
-  const { container: sceneContainer, portalMask, marker } = inst;
-  const st = marker.startTime;
-  const dur = marker.duration;
-  const trans = marker.transition;
+export interface TransitionTransform {
+  dx: number;
+  dy: number;
+  scale: number;
+  rotation: number;
+  alpha: number;
+  maskKind: "none" | "circle" | "diamond";
+  maskProgress: number;
+  flashAlpha: number;
+  portalBlur: number;
+}
 
-  tl.set(
-    sceneContainer,
-    { visible: false, alpha: 0, x: CX, y: CY, rotation: 0 },
-    0
-  );
-  tl.set(sceneContainer.scale, { x: 1, y: 1 }, 0);
-  sceneContainer.mask = null;
-  portalMask.visible = false;
+function easeOutCubic(u: number): number {
+  const x = clamp(u, 0, 1);
+  return 1 - (1 - x) ** 3;
+}
 
-  if (!prevInst) {
-    tl.set(sceneContainer, { visible: true, alpha: 1 }, st);
-    return;
+function easeOutExpo(u: number): number {
+  const x = clamp(u, 0, 1);
+  return x >= 1 ? 1 : 1 - Math.pow(2, -10 * x);
+}
+
+function easeInOutSine(u: number): number {
+  const x = clamp(u, 0, 1);
+  return -(Math.cos(Math.PI * x) - 1) / 2;
+}
+
+function easeOutBack(u: number, overshoot = 1.6): number {
+  const x = clamp(u, 0, 1);
+  const c1 = overshoot;
+  const c3 = c1 + 1;
+  return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+}
+
+function easeOutElastic(u: number): number {
+  const x = clamp(u, 0, 1);
+  if (x === 0 || x === 1) return x;
+  const c4 = (2 * Math.PI) / 3;
+  return Math.pow(2, -10 * x) * Math.sin((x * 10 - 0.75) * c4) + 1;
+}
+
+function easeOutBounce(u: number): number {
+  let x = clamp(u, 0, 1);
+  const n1 = 7.5625;
+  const d1 = 2.75;
+  if (x < 1 / d1) {
+    return n1 * x * x;
   }
-
-  if (trans === "portal-x1000") {
-    const portalDur = Math.min(0.75, dur * 0.35);
-    const portalStart = Math.max(0, st - portalDur * 0.55);
-    const portalProxy = { u: 0 };
-
-    tl.set(sceneContainer, { visible: true, alpha: 1 }, portalStart);
-    const expoOutEase = ExpoScaleEase.config(1, 1000);
-    const expoInEase = ExpoScaleEase.config(0.012, 1);
-
-    tl.fromTo(
-      prevInst.container.scale,
-      { x: 1, y: 1 },
-      {
-        x: 1000,
-        y: 1000,
-        duration: portalDur,
-        ease: expoOutEase,
-        immediateRender: false,
-      },
-      portalStart
-    );
-    tl.fromTo(
-      prevInst.container,
-      { alpha: 1 },
-      {
-        alpha: 0,
-        duration: portalDur * 0.65,
-        ease: "power2.in",
-        immediateRender: false,
-      },
-      portalStart + portalDur * 0.25
-    );
-    tl.set(prevInst.container, { visible: false }, portalStart + portalDur);
-
-    tl.fromTo(
-      sceneContainer.scale,
-      { x: 0.012, y: 0.012 },
-      {
-        x: 1,
-        y: 1,
-        duration: portalDur,
-        ease: expoInEase,
-        immediateRender: false,
-      },
-      portalStart
-    );
-    tl.fromTo(
-      portalProxy,
-      { u: 0 },
-      {
-        u: 1,
-        duration: portalDur,
-        ease: "power2.out",
-        immediateRender: false,
-        onUpdate: () => {
-          if (sceneContainer.visible && portalProxy.u > 0.01 && portalProxy.u < 0.98) {
-            const rad = Math.max(
-              24,
-              Math.hypot(CX, CY) * 1.25 * portalProxy.u ** 1.1
-            );
-            portalMask.clear();
-            portalMask.circle(CX, CY, rad).fill({ color: 0xffffff, alpha: 1 });
-            portalMask.visible = true;
-            sceneContainer.mask = portalMask;
-          } else {
-            sceneContainer.mask = null;
-            portalMask.visible = false;
-          }
-        },
-      },
-      portalStart
-    );
-    tl.fromTo(
-      camState,
-      { portalBlur: 0, flashAlpha: 0 },
-      {
-        portalBlur: 8,
-        flashAlpha: 0.26,
-        duration: portalDur * 0.5,
-        yoyo: true,
-        repeat: 1,
-        ease: "power2.inOut",
-        immediateRender: false,
-      },
-      portalStart
-    );
-    return;
+  if (x < 2 / d1) {
+    x -= 1.5 / d1;
+    return n1 * x * x + 0.75;
   }
-
-  if (trans === "impact-zoom") {
-    tl.set(sceneContainer, { visible: true, alpha: 1 }, st);
-    tl.fromTo(
-      prevInst.container.scale,
-      { x: 1, y: 1 },
-      {
-        x: 2.2,
-        y: 2.2,
-        duration: 0.26,
-        ease: "power3.in",
-        immediateRender: false,
-      },
-      Math.max(0, st - 0.24)
-    );
-    tl.to(
-      prevInst.container,
-      { alpha: 0, duration: 0.18, immediateRender: false },
-      Math.max(0, st - 0.18)
-    );
-    tl.set(prevInst.container, { visible: false }, st + 0.01);
-    tl.fromTo(
-      sceneContainer.scale,
-      { x: 1.45, y: 1.45 },
-      {
-        x: 1,
-        y: 1,
-        duration: 0.42,
-        ease: "expo.out",
-        immediateRender: false,
-      },
-      st
-    );
-    return;
+  if (x < 2.5 / d1) {
+    x -= 2.25 / d1;
+    return n1 * x * x + 0.9375;
   }
+  x -= 2.625 / d1;
+  return n1 * x * x + 0.984375;
+}
 
-  if (trans === "whip-slide") {
-    tl.set(sceneContainer, { visible: true, alpha: 1 }, st);
-    tl.fromTo(
-      prevInst.container,
-      { x: CX },
-      {
-        x: -CX - 40,
-        duration: 0.28,
-        ease: "power3.in",
-        immediateRender: false,
-      },
-      Math.max(0, st - 0.26)
-    );
-    tl.set(prevInst.container, { visible: false }, st + 0.02);
-    tl.fromTo(
-      sceneContainer,
-      { x: W + CX + 40 },
-      {
-        x: CX,
-        duration: 0.42,
-        ease: "expo.out",
-        immediateRender: false,
-      },
-      st
-    );
-    return;
-  }
+export function evaluateLayerAnimationState(
+  preset: LayerAnimationPreset | string | undefined,
+  dt: number,
+  duration: number,
+  speed = 1.0,
+  intensity = 1.0
+): LayerAnimTransform {
+  const safeDt = Math.max(0, dt);
+  const safeDur = Math.max(0.25, duration);
+  const spd = clamp(Number.isFinite(speed) ? speed : 1, 0.2, 3.0);
+  const k = clamp(Number.isFinite(intensity) ? intensity : 1, 0, 2.0);
+  const entryDur = Math.min(0.55 / spd, safeDur * 0.45);
+  const u = clamp(safeDt / Math.max(0.08, entryDur), 0, 1);
 
-  if (trans === "whip-vertical") {
-    tl.set(sceneContainer, { visible: true, alpha: 1 }, st);
-    tl.fromTo(
-      prevInst.container,
-      { y: CY },
-      {
-        y: -CY - 60,
-        duration: 0.28,
-        ease: "power3.in",
-        immediateRender: false,
-      },
-      Math.max(0, st - 0.26)
-    );
-    tl.set(prevInst.container, { visible: false }, st + 0.02);
-    tl.fromTo(
-      sceneContainer,
-      { y: H + CY + 60 },
-      {
-        y: CY,
-        duration: 0.44,
-        ease: "expo.out",
-        immediateRender: false,
-      },
-      st
-    );
-    return;
-  }
-
-  if (trans === "flash-cut") {
-    tl.set(prevInst.container, { visible: false, alpha: 0 }, st);
-    tl.set(sceneContainer, { visible: true, alpha: 1 }, st);
-    tl.fromTo(
-      camState,
-      { flashAlpha: 0 },
-      {
-        flashAlpha: 0.42,
-        duration: 0.14,
-        yoyo: true,
-        repeat: 1,
-        ease: "power2.out",
-        immediateRender: false,
-      },
-      Math.max(0, st - 0.12)
-    );
-    return;
-  }
-
-  if (trans === "spin-zoom") {
-    tl.set(sceneContainer, { visible: true, alpha: 1 }, st);
-    tl.fromTo(
-      prevInst.container,
-      { rotation: 0, alpha: 1 },
-      {
-        rotation: 0.35,
-        alpha: 0,
-        duration: 0.24,
-        ease: "power2.in",
-        immediateRender: false,
-      },
-      Math.max(0, st - 0.22)
-    );
-    tl.fromTo(
-      prevInst.container.scale,
-      { x: 1, y: 1 },
-      {
-        x: 1.8,
-        y: 1.8,
-        duration: 0.24,
-        ease: "power2.in",
-        immediateRender: false,
-      },
-      Math.max(0, st - 0.22)
-    );
-    tl.set(prevInst.container, { visible: false }, st + 0.02);
-    tl.fromTo(
-      sceneContainer,
-      { rotation: -0.28 },
-      {
+  switch (preset) {
+    case "fade-in":
+      return {
+        dx: 0,
+        dy: 0,
+        scaleX: 1,
+        scaleY: 1,
         rotation: 0,
-        duration: 0.42,
-        ease: "expo.out",
-        immediateRender: false,
-      },
-      st
-    );
-    tl.fromTo(
-      sceneContainer.scale,
-      { x: 0.45, y: 0.45 },
-      {
-        x: 1,
-        y: 1,
-        duration: 0.42,
-        ease: "expo.out",
-        immediateRender: false,
-      },
-      st
-    );
-    return;
-  }
-
-  if (trans === "iris-reveal") {
-    const start = Math.max(0, st - 0.16);
-    const wipeDur = Math.min(0.55, dur * 0.4);
-    applyMaskWipeTransition(
-      tl,
-      sceneContainer,
-      portalMask,
-      prevInst.container,
-      start,
-      wipeDur,
-      (u) => {
-        const rad = Math.max(18, Math.hypot(CX, CY) * 1.18 * u);
-        portalMask.clear();
-        portalMask.circle(CX, CY, rad).fill({ color: 0xffffff, alpha: 1 });
-      }
-    );
-    return;
-  }
-
-  if (trans === "diamond-wipe") {
-    const start = Math.max(0, st - 0.16);
-    const wipeDur = Math.min(0.55, dur * 0.4);
-    applyMaskWipeTransition(
-      tl,
-      sceneContainer,
-      portalMask,
-      prevInst.container,
-      start,
-      wipeDur,
-      (u) => {
-        const s = Math.max(24, Math.hypot(CX, CY) * 1.45 * u);
-        portalMask.clear();
-        portalMask
-          .poly([CX, CY - s, CX + s, CY, CX, CY + s, CX - s, CY])
-          .closePath()
-          .fill({ color: 0xffffff, alpha: 1 });
-      }
-    );
-    return;
-  }
-
-  if (trans === "cross-dissolve") {
-    const fadeDur = Math.min(0.6, dur * 0.4);
-    const fadeStart = Math.max(0, st - fadeDur * 0.5);
-    tl.set(sceneContainer, { visible: true, alpha: 0 }, fadeStart);
-    tl.fromTo(
-      prevInst.container,
-      { alpha: 1 },
-      {
-        alpha: 0,
-        duration: fadeDur,
-        ease: "power1.inOut",
-        immediateRender: false,
-      },
-      fadeStart
-    );
-    tl.set(prevInst.container, { visible: false }, fadeStart + fadeDur);
-    tl.fromTo(
-      sceneContainer,
-      { alpha: 0 },
-      {
-        alpha: 1,
-        duration: fadeDur,
-        ease: "power1.inOut",
-        immediateRender: false,
-      },
-      fadeStart
-    );
-    return;
-  }
-
-  if (trans === "zoom-blur-out") {
-    tl.set(sceneContainer, { visible: true, alpha: 0 }, st);
-    tl.fromTo(
-      prevInst.container.scale,
-      { x: 1, y: 1 },
-      {
-        x: 0.45,
-        y: 0.45,
-        duration: 0.28,
-        ease: "power3.in",
-        immediateRender: false,
-      },
-      Math.max(0, st - 0.24)
-    );
-    tl.fromTo(
-      prevInst.container,
-      { alpha: 1 },
-      { alpha: 0, duration: 0.22, immediateRender: false },
-      Math.max(0, st - 0.2)
-    );
-    tl.set(prevInst.container, { visible: false }, st + 0.02);
-    tl.fromTo(
-      sceneContainer.scale,
-      { x: 1.5, y: 1.5 },
-      { x: 1, y: 1, duration: 0.44, ease: "expo.out", immediateRender: false },
-      st
-    );
-    tl.fromTo(
-      sceneContainer,
-      { alpha: 0 },
-      {
-        alpha: 1,
-        duration: 0.28,
-        ease: "power2.out",
-        immediateRender: false,
-      },
-      st
-    );
-    tl.fromTo(
-      camState,
-      { portalBlur: 0 },
-      {
-        portalBlur: 6,
-        duration: 0.2,
-        yoyo: true,
-        repeat: 1,
-        ease: "power2.inOut",
-        immediateRender: false,
-      },
-      Math.max(0, st - 0.16)
-    );
-    return;
-  }
-
-  if (trans === "glitch-cut") {
-    tl.set(prevInst.container, { visible: false, alpha: 0 }, st);
-    tl.set(sceneContainer, { visible: true, alpha: 1, x: CX - 75 }, st);
-    tl.fromTo(
-      sceneContainer,
-      { x: CX - 75 },
-      { x: CX, duration: 0.24, ease: "steps(4)", immediateRender: false },
-      st
-    );
-    tl.fromTo(
-      camState,
-      { flashAlpha: 0 },
-      {
-        flashAlpha: 0.28,
-        duration: 0.08,
-        yoyo: true,
-        repeat: 1,
-        ease: "none",
-        immediateRender: false,
-      },
-      st
-    );
-    return;
-  }
-
-  tl.set(prevInst.container, { visible: false, alpha: 0 }, st);
-  tl.set(sceneContainer, { visible: true, alpha: 1 }, st);
-}
-
-function applyCameraRig(
-  tl: gsap.core.Timeline,
-  camState: CameraState,
-  marker: SceneMarker,
-  CX: number,
-  CY: number
-): void {
-  const st = marker.startTime;
-  const dur = marker.duration;
-
-  switch (marker.camera) {
-    case "shake-impact":
-      tl.fromTo(
-        camState,
-        { shakeAmp: 38 },
-        {
-          shakeAmp: 0,
-          duration: 0.55,
-          ease: "power3.out",
-          immediateRender: false,
-        },
-        st
-      );
-      if (dur > 1.2) {
-        tl.fromTo(
-          camState,
-          { shakeAmp: 24 },
-          {
-            shakeAmp: 0,
-            duration: 0.4,
-            ease: "power3.out",
-            immediateRender: false,
-          },
-          st + 0.85
-        );
-      }
-      break;
-    case "rush-zoom":
-      tl.fromTo(
-        camState,
-        { scale: 1.0, shakeAmp: 22 },
-        {
-          scale: 1.09,
-          shakeAmp: 0,
-          duration: Math.max(0.5, dur - 0.2),
-          ease: "power1.inOut",
-          immediateRender: false,
-        },
-        st
-      );
-      break;
-    case "punch-hold":
-      tl.fromTo(
-        camState,
-        { scale: 1.16, shakeAmp: 26 },
-        {
-          scale: 1.0,
-          shakeAmp: 0,
-          duration: 0.55,
-          ease: "back.out(1.4)",
-          immediateRender: false,
-        },
-        st
-      );
-      break;
-    case "dutch-swing":
-      tl.fromTo(
-        camState,
-        { scale: 1.05, rotation: -0.055 },
-        {
-          scale: 1.05,
-          rotation: 0.055,
-          duration: Math.max(0.6, dur),
-          ease: "sine.inOut",
-          immediateRender: false,
-        },
-        st
-      );
-      break;
-    case "pulse-bounce":
-      tl.fromTo(
-        camState,
-        { scale: 1.08, y: CY - 18 },
-        {
-          scale: 1.0,
-          y: CY,
-          duration: 0.45,
-          ease: "bounce.out",
-          immediateRender: false,
-        },
-        st
-      );
-      break;
-    case "slow-drift":
-      tl.fromTo(
-        camState,
-        { scale: 1.0, y: CY + 8 },
-        {
-          scale: 1.07,
-          y: CY - 8,
-          duration: Math.max(0.8, dur),
-          ease: "none",
-          immediateRender: false,
-        },
-        st
-      );
-      break;
-    case "pendulum":
-      tl.fromTo(
-        camState,
-        { scale: 1.06, x: CX - 26, rotation: -0.04 },
-        {
-          scale: 1.06,
-          x: CX + 26,
-          rotation: 0.04,
-          duration: Math.max(0.8, dur * 0.5),
-          yoyo: true,
-          repeat: 1,
-          ease: "sine.inOut",
-          immediateRender: false,
-        },
-        st
-      );
-      break;
-    case "zoom-out-reveal":
-      tl.fromTo(
-        camState,
-        { scale: 1.28, shakeAmp: 12 },
-        {
-          scale: 1.0,
-          shakeAmp: 0,
-          duration: Math.max(0.6, dur * 0.75),
-          ease: "power3.out",
-          immediateRender: false,
-        },
-        st
-      );
-      break;
-    case "handheld":
-      tl.fromTo(
-        camState,
-        { scale: 1.04, x: CX - 10, y: CY + 8, rotation: -0.015 },
-        {
-          scale: 1.06,
-          x: CX + 12,
-          y: CY - 10,
-          rotation: 0.018,
-          duration: Math.max(0.6, dur * 0.5),
-          yoyo: true,
-          repeat: 1,
-          ease: "sine.inOut",
-          immediateRender: false,
-        },
-        st
-      );
-      break;
-    case "snap-tilt":
-      tl.fromTo(
-        camState,
-        { scale: 1.12, rotation: 0.09, shakeAmp: 18 },
-        {
-          scale: 1.0,
-          rotation: 0,
-          shakeAmp: 0,
-          duration: 0.48,
-          ease: "back.out(1.7)",
-          immediateRender: false,
-        },
-        st
-      );
-      break;
-    default:
-      tl.fromTo(
-        camState,
-        { scale: 0.96, rotation: -0.025 },
-        {
-          scale: 1.04,
-          rotation: 0.015,
-          duration: dur,
-          ease: "sine.inOut",
-          immediateRender: false,
-        },
-        st
-      );
-      break;
-  }
-}
-
-function applyHeadlineKinetic(
-  tl: gsap.core.Timeline,
-  inst: SceneRenderInstance
-): void {
-  const { marker, headlineObj } = inst;
-  const st = marker.startTime;
-  const step = marker.content.splitMode === "chars" ? 0.028 : 0.12;
-  const style = marker.content.kineticStyle || "slam";
-
-  headlineObj.units.forEach((u, uIdx) => {
-    const delay = st + 0.02 + uIdx * step;
-    const targetX = u.node.x;
-    const targetY = u.node.y;
-
-    switch (style) {
-      case "mask-reveal":
-        tl.set(u.node, { y: targetY + 130, alpha: 0 }, 0);
-        tl.fromTo(
-          u.node,
-          { y: targetY + 130, alpha: 0 },
-          {
-            y: targetY,
-            alpha: 1,
-            duration: 0.45,
-            ease: "power4.out",
-            immediateRender: false,
-          },
-          delay
-        );
-        break;
-      case "elastic-pop":
-        tl.set(
-          u.node,
-          { alpha: 0, rotation: uIdx % 2 === 0 ? -0.14 : 0.14 },
-          0
-        );
-        tl.set(u.node.scale, { x: 0, y: 0 }, 0);
-        tl.fromTo(
-          u.node.scale,
-          { x: 0, y: 0 },
-          {
-            x: 1,
-            y: 1,
-            duration: 0.56,
-            ease: "elastic.out(1, 0.55)",
-            immediateRender: false,
-          },
-          delay
-        );
-        tl.fromTo(
-          u.node,
-          { alpha: 0, rotation: uIdx % 2 === 0 ? -0.14 : 0.14 },
-          {
-            alpha: 1,
-            rotation: 0,
-            duration: 0.32,
-            ease: "power2.out",
-            immediateRender: false,
-          },
-          delay
-        );
-        break;
-      case "glitch-snap": {
-        const offsetX = uIdx % 2 === 0 ? -90 : 90;
-        tl.set(u.node, { alpha: 0, x: targetX + offsetX }, 0);
-        tl.fromTo(
-          u.node,
-          { alpha: 0, x: targetX + offsetX },
-          {
-            alpha: 1,
-            x: targetX,
-            duration: 0.22,
-            ease: "steps(4)",
-            immediateRender: false,
-          },
-          delay
-        );
-        break;
-      }
-      case "drop-bounce":
-        tl.set(u.node, { alpha: 0, y: targetY - 190 }, 0);
-        tl.fromTo(
-          u.node,
-          { alpha: 0, y: targetY - 190 },
-          {
-            alpha: 1,
-            y: targetY,
-            duration: 0.52,
-            ease: "bounce.out",
-            immediateRender: false,
-          },
-          delay
-        );
-        break;
-      case "fade-up":
-        tl.set(u.node, { alpha: 0, y: targetY + 56 }, 0);
-        tl.fromTo(
-          u.node,
-          { alpha: 0, y: targetY + 56 },
-          {
-            alpha: 1,
-            y: targetY,
-            duration: 0.5,
-            ease: "power3.out",
-            immediateRender: false,
-          },
-          delay
-        );
-        break;
-      case "scale-fade":
-        tl.set(u.node, { alpha: 0 }, 0);
-        tl.set(u.node.scale, { x: 0.58, y: 0.58 }, 0);
-        tl.fromTo(
-          u.node.scale,
-          { x: 0.58, y: 0.58 },
-          {
-            x: 1,
-            y: 1,
-            duration: 0.52,
-            ease: "power3.out",
-            immediateRender: false,
-          },
-          delay
-        );
-        tl.fromTo(
-          u.node,
-          { alpha: 0 },
-          {
-            alpha: 1,
-            duration: 0.42,
-            ease: "power2.out",
-            immediateRender: false,
-          },
-          delay
-        );
-        break;
-      case "blur-in":
-        tl.set(u.node, { alpha: 0, y: targetY - 18 }, 0);
-        tl.set(u.node.scale, { x: 1.4, y: 1.4 }, 0);
-        tl.fromTo(
-          u.node.scale,
-          { x: 1.4, y: 1.4 },
-          {
-            x: 1,
-            y: 1,
-            duration: 0.48,
-            ease: "expo.out",
-            immediateRender: false,
-          },
-          delay
-        );
-        tl.fromTo(
-          u.node,
-          { alpha: 0, y: targetY - 18 },
-          {
-            alpha: 1,
-            y: targetY,
-            duration: 0.4,
-            ease: "power2.out",
-            immediateRender: false,
-          },
-          delay
-        );
-        break;
-      case "wave-rise": {
-        const dir = uIdx % 2 === 0 ? 1 : -1;
-        tl.set(
-          u.node,
-          { alpha: 0, y: targetY + 95 * dir, rotation: 0.12 * dir },
-          0
-        );
-        tl.fromTo(
-          u.node,
-          { alpha: 0, y: targetY + 95 * dir, rotation: 0.12 * dir },
-          {
-            alpha: 1,
-            y: targetY,
-            rotation: 0,
-            duration: 0.56,
-            ease: "elastic.out(1, 0.72)",
-            immediateRender: false,
-          },
-          delay
-        );
-        break;
-      }
-      case "type-slide":
-        tl.set(u.node, { alpha: 0, x: targetX - 110 }, 0);
-        tl.fromTo(
-          u.node,
-          { alpha: 0, x: targetX - 110 },
-          {
-            alpha: 1,
-            x: targetX,
-            duration: 0.36,
-            ease: "power4.out",
-            immediateRender: false,
-          },
-          delay
-        );
-        break;
-      default:
-        tl.set(u.node, { alpha: 0, y: targetY - 24 }, 0);
-        tl.set(u.node.scale, { x: 2.6, y: 2.6 }, 0);
-        tl.fromTo(
-          u.node.scale,
-          { x: 2.6, y: 2.6 },
-          {
-            x: 1,
-            y: 1,
-            duration: 0.32,
-            ease: "back.out(1.6)",
-            immediateRender: false,
-          },
-          delay
-        );
-        tl.fromTo(
-          u.node,
-          { alpha: 0, y: targetY - 24 },
-          {
-            alpha: 1,
-            y: targetY,
-            duration: 0.2,
-            ease: "power3.out",
-            immediateRender: false,
-          },
-          delay
-        );
-        break;
+        alpha: easeOutCubic(u),
+      };
+    case "pop": {
+      const s = lerp(0.2, 1, easeOutElastic(u));
+      const mix = lerp(1, s, clamp(k, 0.2, 1.5));
+      return {
+        dx: 0,
+        dy: 0,
+        scaleX: mix,
+        scaleY: mix,
+        rotation: 0,
+        alpha: clamp(u * 2.4, 0, 1),
+      };
     }
-  });
+    case "slide-up":
+      return {
+        dx: 0,
+        dy: (1 - easeOutCubic(u)) * 130 * k,
+        scaleX: 1,
+        scaleY: 1,
+        rotation: 0,
+        alpha: clamp(u * 1.8, 0, 1),
+      };
+    case "slide-down":
+      return {
+        dx: 0,
+        dy: -(1 - easeOutCubic(u)) * 130 * k,
+        scaleX: 1,
+        scaleY: 1,
+        rotation: 0,
+        alpha: clamp(u * 1.8, 0, 1),
+      };
+    case "slide-left":
+      return {
+        dx: (1 - easeOutCubic(u)) * 170 * k,
+        dy: 0,
+        scaleX: 1,
+        scaleY: 1,
+        rotation: 0,
+        alpha: clamp(u * 1.8, 0, 1),
+      };
+    case "slide-right":
+      return {
+        dx: -(1 - easeOutCubic(u)) * 170 * k,
+        dy: 0,
+        scaleX: 1,
+        scaleY: 1,
+        rotation: 0,
+        alpha: clamp(u * 1.8, 0, 1),
+      };
+    case "zoom-in": {
+      const p = clamp(safeDt / safeDur, 0, 1);
+      const s = lerp(0.84, 1.0 + 0.14 * k, easeInOutSine(p));
+      return {
+        dx: 0,
+        dy: 0,
+        scaleX: s,
+        scaleY: s,
+        rotation: 0,
+        alpha: clamp(u * 2.2, 0, 1),
+      };
+    }
+    case "float":
+      return {
+        dx: Math.cos(safeDt * 1.3 * spd) * 8 * k,
+        dy: Math.sin(safeDt * 2.3 * spd) * 16 * k,
+        scaleX: 1,
+        scaleY: 1,
+        rotation: Math.sin(safeDt * 1.4 * spd) * 0.032 * k,
+        alpha: 1,
+      };
+    case "pulse": {
+      const s = 1 + Math.sin(safeDt * 4.2 * spd) * 0.065 * k;
+      return {
+        dx: 0,
+        dy: 0,
+        scaleX: s,
+        scaleY: s,
+        rotation: 0,
+        alpha: 1,
+      };
+    }
+    case "spin":
+      return {
+        dx: 0,
+        dy: 0,
+        scaleX: 1,
+        scaleY: 1,
+        rotation: safeDt * 1.15 * spd * k,
+        alpha: 1,
+      };
+    case "swing":
+      return {
+        dx: 0,
+        dy: 0,
+        scaleX: 1,
+        scaleY: 1,
+        rotation: Math.sin(safeDt * 2.8 * spd) * 0.16 * k,
+        alpha: 1,
+      };
+    case "bounce":
+      return {
+        dx: 0,
+        dy: -Math.abs(Math.sin(safeDt * 3.8 * spd)) * 28 * k,
+        scaleX: 1,
+        scaleY: 1,
+        rotation: 0,
+        alpha: 1,
+      };
+    case "glitch": {
+      const tick = Math.floor(safeDt * 14 * spd);
+      const burst = tick % 9 === 0 || tick % 13 === 0;
+      return {
+        dx: burst ? ((tick % 3) - 1) * 20 * k : 0,
+        dy: burst ? (((tick >> 1) % 3) - 1) * 9 * k : 0,
+        scaleX: burst ? 1 + 0.03 * k : 1,
+        scaleY: 1,
+        rotation: burst ? ((tick % 2 === 0 ? 1 : -1) * 0.025 * k) : 0,
+        alpha: burst && tick % 5 === 0 ? 0.82 : 1,
+      };
+    }
+    default:
+      return {
+        dx: 0,
+        dy: 0,
+        scaleX: 1,
+        scaleY: 1,
+        rotation: 0,
+        alpha: 1,
+      };
+  }
 }
 
-export function buildMasterTimeline(
-  instances: SceneRenderInstance[],
-  camState: CameraState,
+export function evaluateSceneCameraRig(
+  camera: CameraRigType | string,
+  dt: number,
+  duration: number
+): CameraRigTransform {
+  const safeDt = Math.max(0, dt);
+  const safeDur = Math.max(0.25, duration);
+  const p = clamp(safeDt / safeDur, 0, 1);
+
+  switch (camera) {
+    case "none":
+      return { dx: 0, dy: 0, scale: 1, rotation: 0, shakeAmp: 0 };
+    case "shake-impact": {
+      const u1 = clamp(safeDt / 0.55, 0, 1);
+      let shakeAmp = (1 - easeOutCubic(u1)) * 34;
+      if (safeDur > 1.2 && safeDt > 0.85) {
+        const u2 = clamp((safeDt - 0.85) / 0.4, 0, 1);
+        shakeAmp = Math.max(shakeAmp, (1 - easeOutCubic(u2)) * 22);
+      }
+      return { dx: 0, dy: 0, scale: 1, rotation: 0, shakeAmp };
+    }
+    case "float-orbit":
+      return {
+        dx: Math.sin(safeDt * 1.4) * 10,
+        dy: Math.cos(safeDt * 1.9) * 8,
+        scale: lerp(0.97, 1.04, easeInOutSine(p)),
+        rotation: lerp(-0.02, 0.015, easeInOutSine(p)),
+        shakeAmp: 0,
+      };
+    case "rush-zoom": {
+      const u = clamp(safeDt / Math.max(0.4, safeDur - 0.15), 0, 1);
+      return {
+        dx: 0,
+        dy: 0,
+        scale: lerp(1.0, 1.09, easeInOutSine(u)),
+        rotation: 0,
+        shakeAmp: (1 - easeOutCubic(clamp(safeDt / 0.45, 0, 1))) * 18,
+      };
+    }
+    case "punch-hold": {
+      const u = clamp(safeDt / 0.52, 0, 1);
+      return {
+        dx: 0,
+        dy: 0,
+        scale: lerp(1.16, 1.0, easeOutBack(u, 1.4)),
+        rotation: 0,
+        shakeAmp: (1 - easeOutCubic(u)) * 24,
+      };
+    }
+    case "dutch-swing":
+      return {
+        dx: 0,
+        dy: 0,
+        scale: 1.05,
+        rotation: lerp(-0.055, 0.055, easeInOutSine(p)),
+        shakeAmp: 0,
+      };
+    case "pulse-bounce": {
+      const u = clamp(safeDt / 0.45, 0, 1);
+      const b = easeOutBounce(u);
+      return {
+        dx: 0,
+        dy: lerp(-18, 0, b),
+        scale: lerp(1.08, 1.0, b),
+        rotation: 0,
+        shakeAmp: 0,
+      };
+    }
+    case "slow-drift":
+      return {
+        dx: 0,
+        dy: lerp(8, -8, p),
+        scale: lerp(1.0, 1.07, p),
+        rotation: 0,
+        shakeAmp: 0,
+      };
+    case "pendulum": {
+      const wave = Math.sin(p * Math.PI);
+      return {
+        dx: lerp(-24, 24, (1 - Math.cos(p * Math.PI * 2)) * 0.5),
+        dy: 0,
+        scale: 1.06,
+        rotation: -0.04 + 0.08 * wave,
+        shakeAmp: 0,
+      };
+    }
+    case "zoom-out-reveal": {
+      const u = clamp(safeDt / Math.max(0.5, safeDur * 0.72), 0, 1);
+      return {
+        dx: 0,
+        dy: 0,
+        scale: lerp(1.26, 1.0, easeOutCubic(u)),
+        rotation: 0,
+        shakeAmp: (1 - easeOutCubic(u)) * 10,
+      };
+    }
+    case "handheld":
+      return {
+        dx: Math.sin(safeDt * 2.6) * 11,
+        dy: Math.cos(safeDt * 3.1) * 9,
+        scale: 1.04 + Math.sin(safeDt * 1.8) * 0.015,
+        rotation: Math.sin(safeDt * 2.1) * 0.015,
+        shakeAmp: 0,
+      };
+    case "snap-tilt": {
+      const u = clamp(safeDt / 0.48, 0, 1);
+      return {
+        dx: 0,
+        dy: 0,
+        scale: lerp(1.12, 1.0, easeOutBack(u, 1.7)),
+        rotation: lerp(0.09, 0, easeOutBack(u, 1.7)),
+        shakeAmp: (1 - easeOutCubic(u)) * 16,
+      };
+    }
+    case "breathing":
+      return {
+        dx: 0,
+        dy: Math.sin(safeDt * 1.9) * 6,
+        scale: 1.025 + Math.sin(safeDt * 2.1) * 0.025,
+        rotation: Math.sin(safeDt * 1.2) * 0.008,
+        shakeAmp: 0,
+      };
+    case "snap-zoom": {
+      const u = clamp(safeDt / 0.34, 0, 1);
+      return {
+        dx: 0,
+        dy: 0,
+        scale: lerp(1.24, 1.0, easeOutExpo(u)),
+        rotation: 0,
+        shakeAmp: (1 - easeOutCubic(u)) * 14,
+      };
+    }
+    default:
+      return { dx: 0, dy: 0, scale: 1, rotation: 0, shakeAmp: 0 };
+  }
+}
+
+export function evaluateSceneTransitionState(
+  transition: TransitionType | string,
+  dt: number,
+  duration: number,
+  overlapAlpha: number,
   stageWidth: number,
   stageHeight: number,
-  totalDuration: number
-): gsap.core.Timeline {
-  registerGsapPlugins();
-  const tl = gsap.timeline({ paused: true });
-  const CX = stageWidth * 0.5;
-  const CY = stageHeight * 0.5;
-
-  camState.x = CX;
-  camState.y = CY;
-  camState.scale = 1;
-  camState.rotation = 0;
-  camState.shakeAmp = 0;
-  camState.portalBlur = 0;
-  camState.flashAlpha = 0;
-
-  tl.set(
-    camState,
-    {
-      x: CX,
-      y: CY,
+  isFirstScene: boolean
+): TransitionTransform {
+  const baseAlpha = clamp(overlapAlpha, 0, 1);
+  if (isFirstScene && transition === "auto-fade") {
+    return {
+      dx: 0,
+      dy: 0,
       scale: 1,
       rotation: 0,
-      shakeAmp: 0,
-      portalBlur: 0,
+      alpha: baseAlpha,
+      maskKind: "none",
+      maskProgress: 1,
       flashAlpha: 0,
-    },
-    0
-  );
+      portalBlur: 0,
+    };
+  }
 
-  instances.forEach((inst, idx) => {
-    const prevInst = idx > 0 ? instances[idx - 1] : null;
-    if (idx === 0) {
-      tl.set(
-        inst.container,
-        { visible: true, alpha: 1, x: CX, y: CY, rotation: 0 },
-        0
-      );
-      tl.set(inst.container.scale, { x: 1, y: 1 }, 0);
-      inst.container.mask = null;
-      inst.portalMask.visible = false;
-    } else {
-      applySceneTransition(tl, inst, prevInst, camState, stageWidth, stageHeight);
+  const safeDt = Math.max(0, dt);
+  const safeDur = Math.max(0.25, duration);
+
+  switch (transition) {
+    case "auto-fade":
+    case "none":
+    case "slam-cut":
+      return {
+        dx: 0,
+        dy: 0,
+        scale: 1,
+        rotation: 0,
+        alpha: baseAlpha,
+        maskKind: "none",
+        maskProgress: 1,
+        flashAlpha: 0,
+        portalBlur: 0,
+      };
+    case "cross-dissolve": {
+      const fadeDur = Math.min(0.45, safeDur * 0.35);
+      const u = clamp(safeDt / fadeDur, 0, 1);
+      return {
+        dx: 0,
+        dy: 0,
+        scale: 1,
+        rotation: 0,
+        alpha: Math.min(baseAlpha, easeInOutSine(u)),
+        maskKind: "none",
+        maskProgress: 1,
+        flashAlpha: 0,
+        portalBlur: 0,
+      };
+    }
+    case "impact-zoom": {
+      const u = clamp(safeDt / 0.4, 0, 1);
+      return {
+        dx: 0,
+        dy: 0,
+        scale: lerp(1.42, 1.0, easeOutExpo(u)),
+        rotation: 0,
+        alpha: baseAlpha,
+        maskKind: "none",
+        maskProgress: 1,
+        flashAlpha: 0,
+        portalBlur: 0,
+      };
+    }
+    case "portal-x1000": {
+      const portalDur = Math.min(0.65, safeDur * 0.35);
+      const u = clamp(safeDt / portalDur, 0, 1);
+      const easeS = easeOutExpo(u);
+      return {
+        dx: 0,
+        dy: 0,
+        scale: lerp(0.08, 1.0, easeS),
+        rotation: 0,
+        alpha: baseAlpha,
+        maskKind: u < 0.96 ? "circle" : "none",
+        maskProgress: easeOutCubic(u),
+        flashAlpha: u < 0.5 ? (1 - u * 2) * 0.24 : 0,
+        portalBlur: u < 0.5 ? (1 - u * 2) * 6 : 0,
+      };
+    }
+    case "whip-slide": {
+      const u = clamp(safeDt / 0.38, 0, 1);
+      return {
+        dx: lerp(stageWidth * 0.95, 0, easeOutExpo(u)),
+        dy: 0,
+        scale: 1,
+        rotation: 0,
+        alpha: baseAlpha,
+        maskKind: "none",
+        maskProgress: 1,
+        flashAlpha: 0,
+        portalBlur: 0,
+      };
+    }
+    case "whip-vertical": {
+      const u = clamp(safeDt / 0.4, 0, 1);
+      return {
+        dx: 0,
+        dy: lerp(stageHeight * 0.9, 0, easeOutExpo(u)),
+        scale: 1,
+        rotation: 0,
+        alpha: baseAlpha,
+        maskKind: "none",
+        maskProgress: 1,
+        flashAlpha: 0,
+        portalBlur: 0,
+      };
+    }
+    case "flash-cut": {
+      const u = clamp(safeDt / 0.24, 0, 1);
+      return {
+        dx: 0,
+        dy: 0,
+        scale: 1,
+        rotation: 0,
+        alpha: baseAlpha,
+        maskKind: "none",
+        maskProgress: 1,
+        flashAlpha: (1 - u) * 0.42,
+        portalBlur: 0,
+      };
+    }
+    case "spin-zoom": {
+      const u = clamp(safeDt / 0.4, 0, 1);
+      const e = easeOutExpo(u);
+      return {
+        dx: 0,
+        dy: 0,
+        scale: lerp(0.45, 1.0, e),
+        rotation: lerp(-0.28, 0, e),
+        alpha: baseAlpha,
+        maskKind: "none",
+        maskProgress: 1,
+        flashAlpha: 0,
+        portalBlur: 0,
+      };
+    }
+    case "iris-reveal": {
+      const wipeDur = Math.min(0.5, safeDur * 0.4);
+      const u = clamp(safeDt / wipeDur, 0, 1);
+      return {
+        dx: 0,
+        dy: 0,
+        scale: 1,
+        rotation: 0,
+        alpha: baseAlpha,
+        maskKind: u < 0.97 ? "circle" : "none",
+        maskProgress: easeOutCubic(u),
+        flashAlpha: 0,
+        portalBlur: 0,
+      };
+    }
+    case "diamond-wipe": {
+      const wipeDur = Math.min(0.5, safeDur * 0.4);
+      const u = clamp(safeDt / wipeDur, 0, 1);
+      return {
+        dx: 0,
+        dy: 0,
+        scale: 1,
+        rotation: 0,
+        alpha: baseAlpha,
+        maskKind: u < 0.97 ? "diamond" : "none",
+        maskProgress: easeOutCubic(u),
+        flashAlpha: 0,
+        portalBlur: 0,
+      };
+    }
+    case "zoom-blur-out": {
+      const u = clamp(safeDt / 0.42, 0, 1);
+      return {
+        dx: 0,
+        dy: 0,
+        scale: lerp(1.48, 1.0, easeOutExpo(u)),
+        rotation: 0,
+        alpha: Math.min(baseAlpha, clamp(u * 1.6, 0, 1)),
+        maskKind: "none",
+        maskProgress: 1,
+        flashAlpha: 0,
+        portalBlur: u < 0.5 ? (1 - u * 2) * 5 : 0,
+      };
+    }
+    case "glitch-cut": {
+      const u = clamp(safeDt / 0.24, 0, 1);
+      const step = Math.floor(u * 4) / 4;
+      return {
+        dx: u < 1 ? lerp(-72, 0, step) : 0,
+        dy: 0,
+        scale: 1,
+        rotation: 0,
+        alpha: baseAlpha,
+        maskKind: "none",
+        maskProgress: 1,
+        flashAlpha: u < 0.4 ? 0.25 : 0,
+        portalBlur: 0,
+      };
+    }
+    default:
+      return {
+        dx: 0,
+        dy: 0,
+        scale: 1,
+        rotation: 0,
+        alpha: baseAlpha,
+        maskKind: "none",
+        maskProgress: 1,
+        flashAlpha: 0,
+        portalBlur: 0,
+      };
+  }
+}
+
+export function evaluateHeadlineKineticAtTime(
+  marker: SceneMarker,
+  headlineObj: KineticHeadlineObj,
+  sublineObj: SublineGroupObj,
+  dt: number
+): void {
+  const txt = marker.layers.text;
+  const step = txt.splitMode === "chars" ? 0.028 : 0.1;
+  const style: KineticStyle | string = txt.kineticStyle || "slam";
+  const safeDt = Math.max(0, dt);
+
+  headlineObj.units.forEach((u, uIdx) => {
+    const delay = style === "none" ? 0 : 0.015 + uIdx * step;
+    const local = Math.max(0, safeDt - delay);
+
+    if (style === "none") {
+      u.node.position.set(u.baseX, u.baseY);
+      u.node.scale.set(1);
+      u.node.rotation = 0;
+      u.node.alpha = 1;
+      return;
     }
 
-    applyCameraRig(tl, camState, inst.marker, CX, CY);
-
-    if (inst.mediaSprite) {
-      const st = inst.marker.startTime;
-      tl.set(inst.mediaInner, { alpha: 0 }, 0);
-      tl.set(inst.mediaInner.scale, { x: 0.45, y: 0.45 }, 0);
-      tl.fromTo(
-        inst.mediaInner.scale,
-        { x: 0.45, y: 0.45 },
-        {
-          x: 1,
-          y: 1,
-          duration: 0.65,
-          ease: "elastic.out(1, 0.65)",
-          immediateRender: false,
-        },
-        st + 0.02
-      );
-      tl.fromTo(
-        inst.mediaInner,
-        { alpha: 0 },
-        { alpha: 1, duration: 0.22, immediateRender: false },
-        st
-      );
+    switch (style) {
+      case "mask-reveal": {
+        const p = clamp(local / 0.42, 0, 1);
+        u.node.position.set(u.baseX, u.baseY + (1 - easeOutExpo(p)) * 120);
+        u.node.scale.set(1);
+        u.node.rotation = 0;
+        u.node.alpha = clamp(p * 3, 0, 1);
+        break;
+      }
+      case "elastic-pop": {
+        const p = clamp(local / 0.52, 0, 1);
+        const s = easeOutElastic(p);
+        u.node.position.set(u.baseX, u.baseY);
+        u.node.scale.set(s);
+        u.node.rotation =
+          (1 - easeOutCubic(clamp(local / 0.32, 0, 1))) *
+          (uIdx % 2 === 0 ? -0.14 : 0.14);
+        u.node.alpha = clamp(p * 3.5, 0, 1);
+        break;
+      }
+      case "glitch-snap": {
+        const p = clamp(local / 0.22, 0, 1);
+        const stp = Math.floor(p * 4) / 4;
+        const offX = uIdx % 2 === 0 ? -90 : 90;
+        u.node.position.set(u.baseX + (1 - stp) * offX, u.baseY);
+        u.node.scale.set(1);
+        u.node.rotation = 0;
+        u.node.alpha = local > 0 ? 1 : 0;
+        break;
+      }
+      case "drop-bounce": {
+        const p = clamp(local / 0.48, 0, 1);
+        u.node.position.set(u.baseX, u.baseY - (1 - easeOutBounce(p)) * 180);
+        u.node.scale.set(1);
+        u.node.rotation = 0;
+        u.node.alpha = clamp(p * 3, 0, 1);
+        break;
+      }
+      case "fade-up": {
+        const p = clamp(local / 0.45, 0, 1);
+        u.node.position.set(u.baseX, u.baseY + (1 - easeOutCubic(p)) * 56);
+        u.node.scale.set(1);
+        u.node.rotation = 0;
+        u.node.alpha = easeOutCubic(p);
+        break;
+      }
+      case "scale-fade": {
+        const p = clamp(local / 0.46, 0, 1);
+        const s = lerp(0.58, 1, easeOutCubic(p));
+        u.node.position.set(u.baseX, u.baseY);
+        u.node.scale.set(s);
+        u.node.rotation = 0;
+        u.node.alpha = easeOutCubic(p);
+        break;
+      }
+      case "blur-in": {
+        const p = clamp(local / 0.44, 0, 1);
+        const s = lerp(1.38, 1, easeOutExpo(p));
+        u.node.position.set(u.baseX, u.baseY - (1 - easeOutCubic(p)) * 18);
+        u.node.scale.set(s);
+        u.node.rotation = 0;
+        u.node.alpha = easeOutCubic(p);
+        break;
+      }
+      case "wave-rise": {
+        const p = clamp(local / 0.52, 0, 1);
+        const dir = uIdx % 2 === 0 ? 1 : -1;
+        const e = easeOutElastic(p);
+        u.node.position.set(u.baseX, u.baseY + (1 - e) * 90 * dir);
+        u.node.scale.set(1);
+        u.node.rotation = (1 - e) * 0.12 * dir;
+        u.node.alpha = clamp(p * 3, 0, 1);
+        break;
+      }
+      case "type-slide": {
+        const p = clamp(local / 0.34, 0, 1);
+        u.node.position.set(u.baseX - (1 - easeOutExpo(p)) * 110, u.baseY);
+        u.node.scale.set(1);
+        u.node.rotation = 0;
+        u.node.alpha = clamp(p * 3, 0, 1);
+        break;
+      }
+      default: {
+        // slam
+        const p = clamp(local / 0.3, 0, 1);
+        const s = lerp(2.4, 1.0, easeOutBack(p, 1.6));
+        u.node.position.set(u.baseX, u.baseY - (1 - easeOutCubic(p)) * 22);
+        u.node.scale.set(s);
+        u.node.rotation = 0;
+        u.node.alpha = clamp(p * 2.8, 0, 1);
+        break;
+      }
     }
-
-    applyHeadlineKinetic(tl, inst);
-
-    inst.sublineObj.nodes.forEach((row, rIdx) => {
-      const targetY = row.y;
-      tl.set(row, { alpha: 0, y: targetY + 45 }, 0);
-      tl.set(row.scale, { x: 0.85, y: 0.85 }, 0);
-      const rDelay = inst.marker.startTime + 0.22 + rIdx * 0.13;
-      tl.fromTo(
-        row,
-        { alpha: 0, y: targetY + 45 },
-        {
-          alpha: 1,
-          y: targetY,
-          duration: 0.38,
-          ease: "power3.out",
-          immediateRender: false,
-        },
-        rDelay
-      );
-      tl.fromTo(
-        row.scale,
-        { x: 0.85, y: 0.85 },
-        {
-          x: 1,
-          y: 1,
-          duration: 0.38,
-          ease: "back.out(1.5)",
-          immediateRender: false,
-        },
-        rDelay
-      );
-    });
   });
 
-  tl.set({}, {}, totalDuration);
-  return tl;
+  sublineObj.nodes.forEach((row, rIdx) => {
+    const baseY = (row as PIXIContainerWithBaseY).__baseY ?? row.y;
+    (row as PIXIContainerWithBaseY).__baseY = baseY;
+    if (style === "none") {
+      row.y = baseY;
+      row.alpha = 1;
+      row.scale.set(1);
+      return;
+    }
+    const local = Math.max(0, safeDt - (0.18 + rIdx * 0.11));
+    const p = clamp(local / 0.36, 0, 1);
+    row.y = baseY + (1 - easeOutCubic(p)) * 42;
+    row.alpha = easeOutCubic(p);
+    row.scale.set(lerp(0.86, 1.0, easeOutBack(p, 1.5)));
+  });
+}
+
+interface PIXIContainerWithBaseY {
+  y: number;
+  __baseY?: number;
 }
